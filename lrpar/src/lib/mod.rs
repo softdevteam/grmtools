@@ -203,7 +203,8 @@ pub mod lex_api;
 #[doc(hidden)]
 pub mod parser;
 
-mod codegen;
+#[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
+pub mod codegen;
 
 #[cfg(test)]
 pub mod test_utils;
@@ -258,7 +259,7 @@ pub mod unstable_api {
     /// Unstable functions that take a value `UnstableApi` require
     /// the "_unstable_api" feature. This feature controls
     /// whether the value has `pub` visibility outside the crate.
-    #[cfg(feature = "_unstable_api")]
+    #[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
     pub use crate::unstable::UnstableApi;
 
     /// This is a a supertrait for traits that are considered to be Unstable.
@@ -305,5 +306,6 @@ pub mod unstable_api {
     /// A. When generated code needs to call internal api within it,
     /// where you do not want the caller to have to enable any features
     /// to use the generated code.
+    #[doc(hidden)]
     pub struct InternalPublicApi;
 }
