@@ -1,3 +1,20 @@
+//! The `codegen` module provides a *Sans-I/O* builder for code generation, and grammar construction.
+//!
+//! **Note:** [`CTParserBuilder`](crate::CTParserBuilder) presents a simpler interface when generating code from cargo.
+//!
+//! The code generation process has three phases, each phase is represented by a type.
+//!
+//! 1. [`ParserSrcEnv`] Owns and collects arguments needed to generate an AST from a grammar source string.
+//! 2. [`ParserBuildEnv`] Owns an AST generated from the previous phase and collects arguments needed for code generation.
+//! 3. [`ParserCodegen`] Owns a grammar generated from an AST, it's state table and state graph, which can be
+//!    used to generate a `String` value containing rust source code representation of the parser.
+//!
+//! In addition to generating code it can be used as a general purpose builder for reading the `%grmtools` section
+//! and inferring any unspecified values from it, building an AST representation of the grammar and constructing
+//! a `YaccGrammar`.
+//!
+//! Tools like `nimbleparse` can use this as an API for reading the `%grmtools` header before passing the `YaccGrammar` on to
+//! an `RTParserBuilder`. So code generation is an important but optional stage within this process.
 use std::{
     any::type_name,
     collections::HashSet,
@@ -35,6 +52,7 @@ const ACTIONS_KIND_HIDDEN: &str = "__GtActionsKindHidden";
 
 #[derive(Debug)]
 #[non_exhaustive]
+/// Errors produced by the parser source environment.
 pub enum ParserSrcEnvError {
     GrmtoolsSectionParseError(Vec<HeaderError<Span>>),
     GrmtoolsSectionLookupError(HeaderError<Span>),
@@ -45,6 +63,7 @@ pub enum ParserSrcEnvError {
 
 #[derive(Debug)]
 #[non_exhaustive]
+/// Errors produced by the build environment.
 pub enum ParserBuildEnvError<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -57,6 +76,7 @@ where
 
 #[derive(Debug)]
 #[non_exhaustive]
+/// Errors produced during code generation.
 pub enum CodegenError {
     ProcMacro2Error(proc_macro2::LexError),
     InvalidRustIdentifierModName(syn::Error, String),
@@ -160,6 +180,7 @@ impl fmt::Display for CodegenError {
     }
 }
 
+/// A parser source environment owns a grammars source string, and collects args needed to generate an AST.
 pub struct ParserSrcEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -173,6 +194,7 @@ where
     phantom: PhantomData<LexerTypesT::StorageT>,
 }
 
+/// Arguments that may be specified when construcing a `ParserBuildEnv`
 pub struct ParserBuildEnvArgs<'a> {
     /// If the input came from a preparsed AST, this will be Some
     ast_with_validity_info: Option<&'a ASTWithValidityInfo>,
@@ -184,6 +206,7 @@ pub struct ParserBuildEnvArgs<'a> {
     warnings_are_errors: bool,
 }
 
+/// Owns an AST generated from a [`ParserSrcEnv`] and collects arguments relevant to grammar construction and code generation.
 pub struct ParserBuildEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -200,6 +223,7 @@ where
     registered_prefixes: HashSet<String>,
 }
 
+/// Obtained from a [`ParserBuildEnv`], owns everything needed to generate a rust source representation of a parser.
 pub struct ParserCodegen<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -231,27 +255,39 @@ impl<'a> ParserBuildEnvArgs<'a> {
         self
     }
 
+    /// Set the module name to use for the generated parser sources.
+    ///
+    /// If not speciied a module name will attempt to be derived from the grammar path name.
     pub fn mod_name(mut self, mod_name: Option<&str>) -> Self {
         self.mod_name = mod_name.map(|s| s.to_string());
         self
     }
 
+    /// Sets the rust edition to use for the generated sources
     pub fn rust_edition(mut self, rust_edition: RustEdition) -> Self {
         self.rust_edition = rust_edition;
         self
     }
+
+    /// Sets the visibility qualifier
     pub fn visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
     }
+
+    /// Sets whether conflicts should be considered an error.
     pub fn error_on_conflicts(mut self, error_on_conflicts: bool) -> Self {
         self.error_on_conflicts = error_on_conflicts;
         self
     }
+
+    /// Sets whether warnings should be shown.
     pub fn show_warnings(mut self, show_warnings: bool) -> Self {
         self.show_warnings = show_warnings;
         self
     }
+
+    /// Sets whether warnings should be treated as errors.
     pub fn warnings_are_errors(mut self, warnings_are_errors: bool) -> Self {
         self.warnings_are_errors = warnings_are_errors;
         self
@@ -263,6 +299,11 @@ where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
+    /// Constructs a new `ParserSrcEnv` given the contents of a `.y` file as a `String`
+    /// and an optional path to the grammar.
+    ///
+    /// The path is only used as information, there will not be any filesystem interactions
+    /// involving the path.
     pub fn new(
         src: &'a str,
         path: Option<&Path>,
@@ -296,18 +337,23 @@ where
         }
     }
 
+    /// Explicitly sets the [`YaccKind`] to be used.
+    ///
+    /// If `None` a `YaccKind` will attempt to be derived from the `yacckind` field in the `%grmtools` header.
     pub fn yacckind(mut self, yacckind: Option<YaccKind>) -> Self {
         self.yacckind = yacckind;
         self
     }
 
+    /// Explicitly sets the [`RecoveryKind`] to be used.
+    ///
+    /// If `None` a `RecoveryKind` will attempt to be derived from the `recoverer` field in the `%grmtools` header.
     pub fn recoverer(mut self, recoverykind: Option<RecoveryKind>) -> Self {
         self.recoverer = recoverykind;
         self
     }
 
-    /// Looks up the `yacckind` field from the header, marks the field
-    /// as used then constructs AST of that kind.
+    /// Looks up the `yacckind` field from the header then constructs AST of that kind.
     fn resolve_ast_with_validity_info(
         &mut self,
         from_ast: Option<&ASTWithValidityInfo>,
@@ -329,8 +375,7 @@ where
         }
     }
 
-    /// Looks up the `recoverer` field in the header, marks the field
-    /// as used, and defaulting to `CPCTPlus` if unfound.
+    /// Looks up the `recoverer` field in the header defaults to `CPCTPlus` if unfound.
     fn resolve_recoverer(
         &mut self,
         header: &Header<Span>,
@@ -442,46 +487,57 @@ where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
+    /// Returns the AST from the build environment.
     pub fn ast_with_validity_info(&self) -> &ASTWithValidityInfo {
         &self.ast_with_validity_info
     }
 
+    /// Returns the serialisation format to be used by the generated sources.
     pub fn serialisation_format(&self) -> &SerialisationFormat {
         &self.serialisation_format
     }
 
+    /// Returns the `mod_name` that will be used in the generated code.
     pub fn derived_mod_name(&self) -> &str {
         &self.mod_name
     }
 
+    /// Returns an explicitly specified `mod_name` if one was given.
     pub fn specified_mod_name(&self) -> Option<&str> {
         self.cache_args.mod_name.as_deref()
     }
 
+    /// Returns the recoverer to be used.
     pub fn recoverer(&self) -> RecoveryKind {
         self.recoverer
     }
 
+    /// Returns the rust edition that will be used within the generated code.
     pub fn rust_edition(&self) -> RustEdition {
         self.cache_args.rust_edition
     }
 
+    /// Returns the visibility qualifier to be used within the generated code.
     pub fn visibility(&self) -> &Visibility {
         &self.cache_args.visibility
     }
 
+    /// Returns whether warnings should be shown.
     pub fn show_warnings(&self) -> bool {
         self.cache_args.show_warnings
     }
 
+    /// Returns whether warnings should be treated as errors.
     pub fn warnings_are_errors(&self) -> bool {
         self.cache_args.warnings_are_errors
     }
 
+    /// Returns whether conflicts should be treated as errors.
     pub fn error_on_conflicts(&self) -> bool {
         self.cache_args.error_on_conflicts
     }
 
+    /// Returns the `YaccKind` of the generated AST.
     pub fn yacc_kind(&self) -> YaccKind {
         self.ast_with_validity_info.yacc_kind()
     }
@@ -563,6 +619,7 @@ where
         &self.sgraph
     }
 
+    /// Takes ownership of self, and returns the `YaccGrammar` it's state graph and table.
     pub fn finish(
         self,
     ) -> (
@@ -573,6 +630,7 @@ where
         (self.grm, self.sgraph, self.stable)
     }
 
+    /// Generates a rust source `String` representation of the grammar.
     pub fn generate(
         &self,
         build_env: &ParserBuildEnv<LexerTypesT>,
