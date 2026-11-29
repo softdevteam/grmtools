@@ -20,7 +20,6 @@ use std::{
 /// * An error during parsing the section.
 /// * An error resulting from a value in the section having an invalid value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[doc(hidden)]
 pub struct HeaderError<T> {
     pub kind: HeaderErrorKind,
     pub locations: Vec<T>,
@@ -59,7 +58,6 @@ pub struct HeaderValue<T>(pub T, pub Value<T>);
 
 #[derive(Debug, Eq, PartialEq, Clone)]
 #[non_exhaustive]
-#[doc(hidden)]
 pub enum HeaderErrorKind {
     MissingGrmtoolsSection,
     IllegalName,
@@ -197,12 +195,14 @@ impl<T> HeaderError<T> {
 
 static RE_LEADING_WS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{Pattern_White_Space}]*").unwrap());
+
 static RE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(r"^[A-Z][A-Z_\.]*")
         .case_insensitive(true)
         .build()
         .unwrap()
 });
+
 #[doc(hidden)]
 pub static RE_CRATE_DOT: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(r"^[A-Z][A-Z_]*\.")
@@ -210,8 +210,11 @@ pub static RE_CRATE_DOT: LazyLock<Regex> = LazyLock::new(|| {
         .build()
         .unwrap()
 });
+
 static RE_DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]+").unwrap());
+
 static RE_STRING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^\"(\\.|[^"\\])*\""#).unwrap());
+
 #[doc(hidden)]
 pub static KEY_CRATE_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut map = HashMap::new();

@@ -12,6 +12,8 @@ keywords = ["yacc", "grammar"]
 [features]
 serde = ["dep:serde", "serde/derive", "vob/serde"]
 wincode = ["dep:wincode", "vob/wincode"]
+_unstable_api = []
+_unsealed_unstable_traits = ["_unstable_api"]
 
 [lib]
 name = "cfgrammar"
