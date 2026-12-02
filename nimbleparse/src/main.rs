@@ -215,38 +215,37 @@ fn main() {
     .yacckind(yk_arg)
     .recoverer(rk_arg)
     .build_env(ParserBuildEnvArgs::new(lrpar::unstable_api::UnstableApi));
-    if let Err(e) = &build_env {
-        match e {
-            ParserSrcEnvError::GrmtoolsSectionLookupError(e) => {
-                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-                eprintln!(
-                    "{}",
-                    indent("    ", &yacc_diag.format_error(e.clone()).to_string())
-                );
-            }
-            ParserSrcEnvError::GrmtoolsSectionParseError(errs) => {
-                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-                for e in errs {
+    if let Err(es) = &build_env {
+        for e in es {
+            match e {
+                ParserSrcEnvError::GrmtoolsSectionLookupError(e) => {
+                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
                     eprintln!(
                         "{}",
                         indent("    ", &yacc_diag.format_error(e.clone()).to_string())
                     );
                 }
-            }
-            e @ ParserSrcEnvError::GrmtoolsSectionUnusedKeys(errs) => {
-                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-                for (_, span) in errs {
+                ParserSrcEnvError::GrmtoolsSectionParseError(e) => {
+                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+                    eprintln!(
+                        "{}",
+                        indent("    ", &yacc_diag.format_error(e.clone()).to_string())
+                    );
+                }
+                e @ ParserSrcEnvError::GrmtoolsSectionInvalidKey(_, span, _) => {
+                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+
                     eprintln!(
                         "{}",
                         yacc_diag.underline_span_with_text(*span, e.to_string(), '^')
                     );
                 }
+                e => {
+                    eprintln!("{}", e);
+                }
             }
-            e => {
-                eprintln!("{}", e);
-            }
+            eprintln!("{}", e);
         }
-        eprintln!("{}", e);
         std::process::exit(1);
     }
     let build_env = build_env.unwrap();

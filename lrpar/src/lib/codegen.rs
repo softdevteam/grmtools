@@ -50,13 +50,13 @@ const ACTIONS_KIND: &str = "__GtActionsKind";
 const ACTIONS_KIND_PREFIX: &str = "Ak";
 const ACTIONS_KIND_HIDDEN: &str = "__GtActionsKindHidden";
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 /// Errors produced by the parser source environment.
 pub enum ParserSrcEnvError {
-    GrmtoolsSectionParseError(Vec<HeaderError>),
+    GrmtoolsSectionParseError(HeaderError),
     GrmtoolsSectionLookupError(HeaderError),
-    GrmtoolsSectionUnusedKeys(Vec<(String, Span)>),
+    GrmtoolsSectionInvalidKey(String, Span, &'static str),
     MissingYaccKind,
     MissingModName,
 }
@@ -82,18 +82,6 @@ pub enum CodegenError {
     InvalidRustIdentifierModName(syn::Error, String),
     InvalidParseGenerics(syn::Error),
     WincodeError(wincode::WriteError),
-}
-
-impl From<Vec<HeaderError>> for ParserSrcEnvError {
-    fn from(it: Vec<HeaderError>) -> Self {
-        ParserSrcEnvError::GrmtoolsSectionParseError(it)
-    }
-}
-
-impl From<HeaderError> for ParserSrcEnvError {
-    fn from(it: HeaderError) -> Self {
-        ParserSrcEnvError::GrmtoolsSectionLookupError(it)
-    }
 }
 
 impl<LexerTypesT> From<Vec<YaccGrammarError>> for ParserBuildEnvError<LexerTypesT>
@@ -131,15 +119,10 @@ impl From<wincode::WriteError> for CodegenError {
 impl fmt::Display for ParserSrcEnvError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&match self {
-            Self::GrmtoolsSectionParseError(errs) => errs
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Self::GrmtoolsSectionParseError(e) => e.to_string(),
             Self::GrmtoolsSectionLookupError(e) => e.to_string(),
-            Self::GrmtoolsSectionUnusedKeys(keys) => {
-                let keys = keys.iter().cloned().map(|(s, _)| s).collect::<Vec<_>>();
-                format!("Unused keys in %grmtools section: {}", keys.join(", "))
+            Self::GrmtoolsSectionInvalidKey(key, _, reason) => {
+                format!("Invalid key '{key}' in %grmtools header: {reason}")
             }
             Self::MissingYaccKind => "Code generator cannot resolve yacc kind".to_string(),
             Self::MissingModName => "Code generator requires a mod name".to_string(),
@@ -367,7 +350,8 @@ where
             .get("cfgrammar.yacckind")
             .map(|HeaderValue(_, val)| val)
             .map(YaccKind::try_from)
-            .transpose()?
+            .transpose()
+            .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?
         {
             Ok(ASTWithValidityInfo::new(yk, self.src))
         } else {
@@ -383,7 +367,8 @@ where
         if let Some(rk) = self.recoverer {
             Ok(rk)
         } else if let Some(rk_val) = rk_val {
-            Ok(RecoveryKind::try_from(rk_val)?)
+            Ok(RecoveryKind::try_from(rk_val)
+                .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?)
         } else {
             // Fallback to the default recoverykind.
             Ok(RecoveryKind::CPCTPlus)
@@ -400,7 +385,8 @@ where
             .get("lrpar.serialisation_format")
             .map(|HeaderValue(_, ec_val)| ec_val)
         {
-            Ok(SerialisationFormat::try_from(ec_val)?)
+            Ok(SerialisationFormat::try_from(ec_val)
+                .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?)
         } else {
             Ok(SerialisationFormat::VariableSizedInteger)
         }
@@ -423,24 +409,34 @@ where
     fn check_unused_grmtools_header_values(
         &self,
         ast_with_validity_info: &ASTWithValidityInfo,
-    ) -> Result<(), ParserSrcEnvError> {
-        let mut unrecognized_keys = Vec::new();
-        unrecognized_keys.extend(
+    ) -> Result<(), Vec<ParserSrcEnvError>> {
+        let mut errs = Vec::new();
+        errs.extend(
             ast_with_validity_info
                 .iter_prefix_keys("cfgrammar")
                 .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
-                .map(|(s, span)| (s.to_string(), span)),
+                .map(|(s, span)| {
+                    ParserSrcEnvError::GrmtoolsSectionInvalidKey(
+                        s.to_string(),
+                        span,
+                        "unrecognized key",
+                    )
+                }),
         );
-        unrecognized_keys.extend(
+        errs.extend(
             ast_with_validity_info
                 .iter_prefix_keys("lrpar")
                 .filter(|(key, _)| !LRPAR_KEYS.contains(key))
-                .map(|(s, span)| (s.to_string(), span)),
+                .map(|(s, span)| {
+                    ParserSrcEnvError::GrmtoolsSectionInvalidKey(
+                        s.to_string(),
+                        span,
+                        "unrecognized key",
+                    )
+                }),
         );
-        if !unrecognized_keys.is_empty() {
-            return Err(ParserSrcEnvError::GrmtoolsSectionUnusedKeys(
-                unrecognized_keys,
-            ));
+        if !errs.is_empty() {
+            return Err(errs);
         }
         Ok(())
     }
@@ -450,26 +446,47 @@ where
     pub fn build_env(
         mut self,
         args: ParserBuildEnvArgs<'a>,
-    ) -> Result<ParserBuildEnv<'a, LexerTypesT>, ParserSrcEnvError>
+    ) -> Result<ParserBuildEnv<'a, LexerTypesT>, Vec<ParserSrcEnvError>>
     where
         LexerTypesT: LexerTypes,
         usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     {
-        let (header, _) = GrmtoolsSectionParser::new(self.src, false).parse()?;
-        let ast_with_validity_info =
-            self.resolve_ast_with_validity_info(args.ast_with_validity_info, &header)?;
-        self.check_unused_grmtools_header_values(&ast_with_validity_info)?;
-        let recoverer = self.resolve_recoverer(&header)?;
-        let serialisation_format = self.resolve_serialisation_format(&header)?;
-        let mod_name = self.resolve_mod_name(&args)?;
-
+        let mut errs = Vec::new();
+        let header = match GrmtoolsSectionParser::new(self.src, false).parse() {
+            Ok((header, _)) => header,
+            Err(es) => {
+                for e in es {
+                    errs.push(ParserSrcEnvError::GrmtoolsSectionParseError(e))
+                }
+                return Err(errs);
+            }
+        };
+        let ast_with_validity_info = self
+            .resolve_ast_with_validity_info(args.ast_with_validity_info, &header)
+            .map_err(|e| errs.push(e))
+            .ok();
+        self.check_unused_grmtools_header_values(ast_with_validity_info.as_ref().unwrap())
+            .map_err(|es| errs.extend(es))
+            .ok();
+        let recoverer = self
+            .resolve_recoverer(&header)
+            .map_err(|e| errs.push(e))
+            .ok();
+        let serialisation_format = self
+            .resolve_serialisation_format(&header)
+            .map_err(|e| errs.push(e))
+            .ok();
+        let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
+        if !errs.is_empty() {
+            return Err(errs);
+        }
         let mut build_env = ParserBuildEnv {
-            ast_with_validity_info,
+            ast_with_validity_info: ast_with_validity_info.expect("unreachable"),
             cache_args: args,
             registered_prefixes: HashSet::new(),
-            recoverer,
-            serialisation_format,
-            mod_name,
+            recoverer: recoverer.expect("unreachable"),
+            serialisation_format: serialisation_format.expect("unreachable"),
+            mod_name: mod_name.expect("unreachable"),
             grammar_path: self.grammar_path_cache_entry,
             phantom_storaget: PhantomData,
         };
@@ -1412,14 +1429,14 @@ mod test {
         "#;
         let src_env =
             ParserSrcEnv::<TestLexerTypes>::new(src, None, crate::unstable_api::UnstableApi);
-        let expected_errs = vec![HeaderError {
+        let expected_errs = vec![ParserSrcEnvError::GrmtoolsSectionParseError(HeaderError {
             kind: HeaderErrorKind::IllegalName,
             locations: vec![src.find_span("testfoo")],
-        }];
+        })];
         match src_env.build_env(
             ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi).mod_name(Some("test_module")),
         ) {
-            Err(ParserSrcEnvError::GrmtoolsSectionParseError(errs)) => {
+            Err(errs) => {
                 assert_eq!(errs, expected_errs)
             }
             _ => panic!("Unexpected err"),
@@ -1442,15 +1459,20 @@ mod test {
         match src_env.build_env(
             ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi).mod_name(Some("test_module")),
         ) {
-            Err(ParserSrcEnvError::GrmtoolsSectionUnusedKeys(keys)) => {
+            Err(errs) => {
                 assert_eq!(
-                    &keys,
+                    &errs,
                     &[
-                        (
+                        ParserSrcEnvError::GrmtoolsSectionInvalidKey(
                             "cfgrammar.unknown".to_string(),
-                            src.find_span("cfgrammar.unknown")
+                            src.find_span("cfgrammar.unknown"),
+                            "unrecognized key"
                         ),
-                        ("lrpar.unknown".to_string(), src.find_span("lrpar.unknown"))
+                        ParserSrcEnvError::GrmtoolsSectionInvalidKey(
+                            "lrpar.unknown".to_string(),
+                            src.find_span("lrpar.unknown"),
+                            "unrecognized key"
+                        )
                     ]
                 );
             }
