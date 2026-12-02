@@ -521,11 +521,11 @@ where
             read_to_string(grmp).map_err(|e| format!("When reading '{}': {e}", grmp.display()))?
         };
 
-        let src_env = ParserSrcEnv::new(&inc, Some(grmp))
+        let src_env = ParserSrcEnv::new(&inc, Some(grmp), crate::unstable_api::UnstableApi)
             .yacckind(self.yacckind)
             .recoverer(self.recoverer);
         let yacc_diag = SpannedDiagnosticFormatter::new(&inc, grmp);
-        let build_args = ParserBuildEnvArgs::new()
+        let build_args = ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi)
             .ast_with_validity_info(self.from_ast.as_ref())
             .mod_name(self.mod_name)
             .show_warnings(self.show_warnings)
@@ -546,6 +546,17 @@ where
                 }
                 Box::<dyn Error>::from(ErrorString(out))
             }
+            ref e @ ParserSrcEnvError::GrmtoolsSectionUnusedKeys(ref errs) => {
+                let mut out = String::new();
+                out.push_str(&format!("{ERROR}{}", yacc_diag.file_location_msg("", None)));
+                for (_, span) in errs {
+                    out.push_str(&indent(
+                        "     ",
+                        &yacc_diag.underline_span_with_text(*span, e.to_string(), '^'),
+                    ));
+                }
+                Box::<dyn Error>::from(ErrorString(out))
+            }
             e => e.to_string().into(),
         })?;
         // Temporarily we update self.yacckind and self.recoverer from the build_env
@@ -553,7 +564,7 @@ where
         self.recoverer = Some(build_env.recoverer());
         self.yacckind = Some(build_env.yacc_kind());
 
-        let warnings = build_env.ast_with_validity_info().ast().warnings();
+        let warnings = build_env.warnings();
         if self.warnings_are_errors && !warnings.is_empty() {
             let mut out = String::new();
             out.push_str(&format!(

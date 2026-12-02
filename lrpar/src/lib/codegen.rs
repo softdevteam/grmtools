@@ -1,3 +1,20 @@
+//! The `codegen` module provides a *Sans-I/O* builder for code generation, and grammar construction.
+//!
+//! **Note:** [`CTParserBuilder`](crate::CTParserBuilder) presents a simpler interface when generating code from cargo.
+//!
+//! The code generation process has three phases, each phase is represented by a type.
+//!
+//! 1. [`ParserSrcEnv`] Owns and collects arguments needed to generate an AST from a grammar source string.
+//! 2. [`ParserBuildEnv`] Owns an AST generated from the previous phase and collects arguments needed for code generation.
+//! 3. [`ParserCodegen`] Owns a grammar generated from an AST, it's state table and state graph, which can be
+//!    used to generate a `String` value containing rust source code representation of the parser.
+//!
+//! In addition to generating code it can be used as a general purpose builder for reading the `%grmtools` section
+//! and inferring any unspecified values from it, building an AST representation of the grammar and constructing
+//! a `YaccGrammar`.
+//!
+//! Tools like `nimbleparse` can use this as an API for reading the `%grmtools` header before passing the `YaccGrammar` on to
+//! an `RTParserBuilder`. So code generation is an important but optional stage within this process.
 use std::{
     any::type_name,
     collections::HashSet,
@@ -16,7 +33,8 @@ use cfgrammar::{
     RIdx, Span, Symbol,
     header::{CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderValue, LRPAR_KEYS},
     yacc::{
-        YaccGrammar, YaccGrammarError, YaccKind, YaccOriginalActionKind, ast::ASTWithValidityInfo,
+        YaccGrammar, YaccGrammarError, YaccGrammarWarning, YaccKind, YaccOriginalActionKind,
+        ast::ASTWithValidityInfo,
     },
 };
 
@@ -34,29 +52,32 @@ const ACTIONS_KIND_HIDDEN: &str = "__GtActionsKindHidden";
 
 #[derive(Debug)]
 #[non_exhaustive]
-pub(crate) enum ParserSrcEnvError {
+/// Errors produced by the parser source environment.
+pub enum ParserSrcEnvError {
     GrmtoolsSectionParseError(Vec<HeaderError<Span>>),
     GrmtoolsSectionLookupError(HeaderError<Span>),
+    GrmtoolsSectionUnusedKeys(Vec<(String, Span)>),
     MissingYaccKind,
     MissingModName,
 }
 
 #[derive(Debug)]
 #[non_exhaustive]
-pub(crate) enum ParserBuildEnvError<LexerTypesT>
+/// Errors produced by the build environment.
+pub enum ParserBuildEnvError<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
     StateTableError(StateTableError<LexerTypesT::StorageT>),
     YaccGrammarErrors(Vec<YaccGrammarError>),
-    GrmtoolsSectionUnusedKeys(Vec<(String, Span)>),
     DuplicatePrefixRegistrationError(String),
 }
 
 #[derive(Debug)]
 #[non_exhaustive]
-pub(crate) enum CodegenError {
+/// Errors produced during code generation.
+pub enum CodegenError {
     ProcMacro2Error(proc_macro2::LexError),
     InvalidRustIdentifierModName(syn::Error, String),
     InvalidParseGenerics(syn::Error),
@@ -116,6 +137,10 @@ impl fmt::Display for ParserSrcEnvError {
                 .collect::<Vec<_>>()
                 .join("\n"),
             Self::GrmtoolsSectionLookupError(e) => e.to_string(),
+            Self::GrmtoolsSectionUnusedKeys(keys) => {
+                let keys = keys.iter().cloned().map(|(s, _)| s).collect::<Vec<_>>();
+                format!("Unused keys in %grmtools section: {}", keys.join(", "))
+            }
             Self::MissingYaccKind => "Code generator cannot resolve yacc kind".to_string(),
             Self::MissingModName => "Code generator requires a mod name".to_string(),
         })
@@ -135,10 +160,6 @@ where
                 .map(|e| e.to_string())
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Self::GrmtoolsSectionUnusedKeys(keys) => {
-                let keys = keys.iter().cloned().map(|(s, _)| s).collect::<Vec<_>>();
-                format!("Unused keys in %grmtools section: {}", keys.join(", "))
-            }
             Self::DuplicatePrefixRegistrationError(prefix) => {
                 format!("Registered duplicate prefix: \"{prefix}\"")
             }
@@ -159,7 +180,8 @@ impl fmt::Display for CodegenError {
     }
 }
 
-pub(crate) struct ParserSrcEnv<'a, LexerTypesT>
+/// A parser source environment owns a grammars source string, and collects args needed to generate an AST.
+pub struct ParserSrcEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -172,7 +194,8 @@ where
     phantom: PhantomData<LexerTypesT::StorageT>,
 }
 
-pub(crate) struct ParserBuildEnvArgs<'a> {
+/// Arguments that may be specified when construcing a `ParserBuildEnv`
+pub struct ParserBuildEnvArgs<'a> {
     /// If the input came from a preparsed AST, this will be Some
     ast_with_validity_info: Option<&'a ASTWithValidityInfo>,
     mod_name: Option<String>,
@@ -183,7 +206,8 @@ pub(crate) struct ParserBuildEnvArgs<'a> {
     warnings_are_errors: bool,
 }
 
-pub(crate) struct ParserBuildEnv<'a, LexerTypesT>
+/// Owns an AST generated from a [`ParserSrcEnv`] and collects arguments relevant to grammar construction and code generation.
+pub struct ParserBuildEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -199,7 +223,8 @@ where
     registered_prefixes: HashSet<String>,
 }
 
-pub(crate) struct ParserCodegen<LexerTypesT>
+/// Obtained from a [`ParserBuildEnv`], owns everything needed to generate a rust source representation of a parser.
+pub struct ParserCodegen<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -211,7 +236,7 @@ where
 }
 
 impl<'a> ParserBuildEnvArgs<'a> {
-    pub(crate) fn new() -> Self {
+    pub fn new(_: crate::unstable_api::UnstableApi) -> Self {
         ParserBuildEnvArgs {
             ast_with_validity_info: None,
             mod_name: None,
@@ -225,33 +250,45 @@ impl<'a> ParserBuildEnvArgs<'a> {
 
     /// Set this to `Some(ast)` if the the parser should be built from a pre-parsed AST
     /// instead of from parsing a source string.
-    pub(crate) fn ast_with_validity_info(mut self, ast: Option<&'a ASTWithValidityInfo>) -> Self {
+    pub fn ast_with_validity_info(mut self, ast: Option<&'a ASTWithValidityInfo>) -> Self {
         self.ast_with_validity_info = ast;
         self
     }
 
-    pub(crate) fn mod_name(mut self, mod_name: Option<&str>) -> Self {
+    /// Set the module name to use for the generated parser sources.
+    ///
+    /// If not speciied a module name will attempt to be derived from the grammar path name.
+    pub fn mod_name(mut self, mod_name: Option<&str>) -> Self {
         self.mod_name = mod_name.map(|s| s.to_string());
         self
     }
 
-    pub(crate) fn rust_edition(mut self, rust_edition: RustEdition) -> Self {
+    /// Sets the rust edition to use for the generated sources
+    pub fn rust_edition(mut self, rust_edition: RustEdition) -> Self {
         self.rust_edition = rust_edition;
         self
     }
-    pub(crate) fn visibility(mut self, visibility: Visibility) -> Self {
+
+    /// Sets the visibility qualifier
+    pub fn visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
     }
-    pub(crate) fn error_on_conflicts(mut self, error_on_conflicts: bool) -> Self {
+
+    /// Sets whether conflicts should be considered an error.
+    pub fn error_on_conflicts(mut self, error_on_conflicts: bool) -> Self {
         self.error_on_conflicts = error_on_conflicts;
         self
     }
-    pub(crate) fn show_warnings(mut self, show_warnings: bool) -> Self {
+
+    /// Sets whether warnings should be shown.
+    pub fn show_warnings(mut self, show_warnings: bool) -> Self {
         self.show_warnings = show_warnings;
         self
     }
-    pub(crate) fn warnings_are_errors(mut self, warnings_are_errors: bool) -> Self {
+
+    /// Sets whether warnings should be treated as errors.
+    pub fn warnings_are_errors(mut self, warnings_are_errors: bool) -> Self {
         self.warnings_are_errors = warnings_are_errors;
         self
     }
@@ -262,7 +299,16 @@ where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
-    pub(crate) fn new(src: &'a str, path: Option<&Path>) -> ParserSrcEnv<'a, LexerTypesT> {
+    /// Constructs a new `ParserSrcEnv` given the contents of a `.y` file as a `String`
+    /// and an optional path to the grammar.
+    ///
+    /// The path is only used as information, there will not be any filesystem interactions
+    /// involving the path.
+    pub fn new(
+        src: &'a str,
+        path: Option<&Path>,
+        _: crate::unstable_api::UnstableApi,
+    ) -> ParserSrcEnv<'a, LexerTypesT> {
         let fallback_modname = if let Some(path) = path {
             // When the user hasn't specified a module name, so we create one automatically: what we
             // do is strip off all the filename extensions (note that it's likely that inp ends
@@ -291,18 +337,23 @@ where
         }
     }
 
-    pub(crate) fn yacckind(mut self, yacckind: Option<YaccKind>) -> Self {
+    /// Explicitly sets the [`YaccKind`] to be used.
+    ///
+    /// If `None` a `YaccKind` will attempt to be derived from the `yacckind` field in the `%grmtools` header.
+    pub fn yacckind(mut self, yacckind: Option<YaccKind>) -> Self {
         self.yacckind = yacckind;
         self
     }
 
-    pub(crate) fn recoverer(mut self, recoverykind: Option<RecoveryKind>) -> Self {
+    /// Explicitly sets the [`RecoveryKind`] to be used.
+    ///
+    /// If `None` a `RecoveryKind` will attempt to be derived from the `recoverer` field in the `%grmtools` header.
+    pub fn recoverer(mut self, recoverykind: Option<RecoveryKind>) -> Self {
         self.recoverer = recoverykind;
         self
     }
 
-    /// Looks up the `yacckind` field from the header, marks the field
-    /// as used then constructs AST of that kind.
+    /// Looks up the `yacckind` field from the header then constructs AST of that kind.
     fn resolve_ast_with_validity_info(
         &mut self,
         from_ast: Option<&ASTWithValidityInfo>,
@@ -324,8 +375,7 @@ where
         }
     }
 
-    /// Looks up the `recoverer` field in the header, marks the field
-    /// as used, and defaulting to `CPCTPlus` if unfound.
+    /// Looks up the `recoverer` field in the header defaults to `CPCTPlus` if unfound.
     fn resolve_recoverer(
         &mut self,
         header: &Header<Span>,
@@ -372,7 +422,35 @@ where
         }
     }
 
-    pub(crate) fn build_env(
+    /// Checks all the keys staring with grmtools crate prefixes. If any of them are unrecognized returns an error.
+    fn check_unused_grmtools_header_values(
+        &self,
+        ast_with_validity_info: &ASTWithValidityInfo,
+    ) -> Result<(), ParserSrcEnvError> {
+        let mut unrecognized_keys = Vec::new();
+        unrecognized_keys.extend(
+            ast_with_validity_info
+                .iter_prefix_keys("cfgrammar")
+                .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
+                .map(|(s, span)| (s.to_string(), span)),
+        );
+        unrecognized_keys.extend(
+            ast_with_validity_info
+                .iter_prefix_keys("lrpar")
+                .filter(|(key, _)| !LRPAR_KEYS.contains(key))
+                .map(|(s, span)| (s.to_string(), span)),
+        );
+        if !unrecognized_keys.is_empty() {
+            return Err(ParserSrcEnvError::GrmtoolsSectionUnusedKeys(
+                unrecognized_keys,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Generates an [`ASTWithValidityInfo`] from the given sources resolving any unset values to their defaults.
+    /// Constructs a [`ParserBuildEnv`] to own the AST with the given arguments.
+    pub fn build_env(
         mut self,
         args: ParserBuildEnvArgs<'a>,
     ) -> Result<ParserBuildEnv<'a, LexerTypesT>, ParserSrcEnvError>
@@ -383,6 +461,7 @@ where
         let (header, _) = GrmtoolsSectionParser::new(self.src, false).parse()?;
         let ast_with_validity_info =
             self.resolve_ast_with_validity_info(args.ast_with_validity_info, &header)?;
+        self.check_unused_grmtools_header_values(&ast_with_validity_info)?;
         let recoverer = self.resolve_recoverer(&header)?;
         let serialisation_format = self.resolve_serialisation_format(&header)?;
         let mod_name = self.resolve_mod_name(&args)?;
@@ -408,48 +487,64 @@ where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
-    pub(crate) fn ast_with_validity_info(&self) -> &ASTWithValidityInfo {
+    /// Returns the AST from the build environment.
+    pub fn ast_with_validity_info(&self) -> &ASTWithValidityInfo {
         &self.ast_with_validity_info
     }
 
-    pub(crate) fn serialisation_format(&self) -> &SerialisationFormat {
+    /// Returns the serialisation format to be used by the generated sources.
+    pub fn serialisation_format(&self) -> &SerialisationFormat {
         &self.serialisation_format
     }
 
-    pub(crate) fn derived_mod_name(&self) -> &str {
+    /// Returns the `mod_name` that will be used in the generated code.
+    pub fn derived_mod_name(&self) -> &str {
         &self.mod_name
     }
 
-    pub(crate) fn specified_mod_name(&self) -> Option<&str> {
+    /// Returns an explicitly specified `mod_name` if one was given.
+    pub fn specified_mod_name(&self) -> Option<&str> {
         self.cache_args.mod_name.as_deref()
     }
 
-    pub(crate) fn recoverer(&self) -> RecoveryKind {
+    /// Returns the recoverer to be used.
+    pub fn recoverer(&self) -> RecoveryKind {
         self.recoverer
     }
 
-    pub(crate) fn rust_edition(&self) -> RustEdition {
+    /// Returns the rust edition that will be used within the generated code.
+    pub fn rust_edition(&self) -> RustEdition {
         self.cache_args.rust_edition
     }
 
-    pub(crate) fn visibility(&self) -> &Visibility {
+    /// Returns the visibility qualifier to be used within the generated code.
+    pub fn visibility(&self) -> &Visibility {
         &self.cache_args.visibility
     }
 
-    pub(crate) fn show_warnings(&self) -> bool {
+    /// Returns whether warnings should be shown.
+    pub fn show_warnings(&self) -> bool {
         self.cache_args.show_warnings
     }
 
-    pub(crate) fn warnings_are_errors(&self) -> bool {
+    /// Returns whether warnings should be treated as errors.
+    pub fn warnings_are_errors(&self) -> bool {
         self.cache_args.warnings_are_errors
     }
 
-    pub(crate) fn error_on_conflicts(&self) -> bool {
+    /// Returns whether conflicts should be treated as errors.
+    pub fn error_on_conflicts(&self) -> bool {
         self.cache_args.error_on_conflicts
     }
 
-    pub(crate) fn yacc_kind(&self) -> YaccKind {
+    /// Returns the `YaccKind` of the generated AST.
+    pub fn yacc_kind(&self) -> YaccKind {
         self.ast_with_validity_info.yacc_kind()
+    }
+
+    /// Returns all the warnings discovered while constructing the AST
+    pub fn warnings(&self) -> Vec<YaccGrammarWarning> {
+        self.ast_with_validity_info.ast().warnings()
     }
 
     /// Adds the `crate_prefix` to the list of registered prefixes.
@@ -462,7 +557,7 @@ where
     /// let registered_set = HashSet::from_iter(build_env.registered_header_prefixes());
     /// assert!(prefixes_set.difference(registered_set).next().is_none())
     /// ```
-    pub(crate) fn register_prefix(
+    pub fn register_prefix(
         &mut self,
         crate_prefix: &str,
     ) -> Result<(), ParserBuildEnvError<LexerTypesT>> {
@@ -476,40 +571,16 @@ where
     }
 
     /// Returns the unique set of key prefixes that have been registered by calling `register_header_prefix`.
-    #[allow(unused)]
-    pub(crate) fn registered_prefixes(&self) -> impl Iterator<Item = &str> {
+    pub fn registered_prefixes(&self) -> impl Iterator<Item = &str> {
         self.registered_prefixes.iter().map(|s| s.as_str())
     }
 
-    /// Checks all the keys staring with `crate_prefixes`. If any of them are `unused`, return an error.
-    /// If `crate_prefixes` contains the empty string, returns an arror if any key is unused.
-    fn check_unused_grmtools_header_values(&self) -> Result<(), ParserBuildEnvError<LexerTypesT>> {
-        let mut unrecognized_keys = Vec::new();
-        unrecognized_keys.extend(
-            self.ast_with_validity_info()
-                .iter_prefix_keys("cfgrammar")
-                .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
-                .map(|(s, span)| (s.to_string(), span)),
-        );
-        unrecognized_keys.extend(
-            self.ast_with_validity_info()
-                .iter_prefix_keys("lrpar")
-                .filter(|(key, _)| !LRPAR_KEYS.contains(key))
-                .map(|(s, span)| (s.to_string(), span)),
-        );
-        if !unrecognized_keys.is_empty() {
-            return Err(ParserBuildEnvError::GrmtoolsSectionUnusedKeys(
-                unrecognized_keys,
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn code_generator(
+    /// Generates a `YaccGrammar`, `StateTable`, and `StateGraph` from the AST owned by this build environment.
+    /// Returns a `ParserCodegen` which can be used to generate a rust source `String` representation of the grammar.
+    pub fn code_generator(
         &self,
         timestamp: &str,
     ) -> Result<ParserCodegen<LexerTypesT>, ParserBuildEnvError<LexerTypesT>> {
-        self.check_unused_grmtools_header_values()?;
         let grm = YaccGrammar::<LexerTypesT::StorageT>::new_from_ast_with_validity_info(
             &self.ast_with_validity_info,
         )?;
@@ -548,7 +619,8 @@ where
         &self.sgraph
     }
 
-    pub(crate) fn finish(
+    /// Takes ownership of self, and returns the `YaccGrammar` it's state graph and table.
+    pub fn finish(
         self,
     ) -> (
         YaccGrammar<LexerTypesT::StorageT>,
@@ -558,7 +630,8 @@ where
         (self.grm, self.sgraph, self.stable)
     }
 
-    pub(crate) fn generate(
+    /// Generates a rust source `String` representation of the grammar.
+    pub fn generate(
         &self,
         build_env: &ParserBuildEnv<LexerTypesT>,
     ) -> Result<String, CodegenError> {
@@ -1340,12 +1413,15 @@ mod test {
         %%
         start -> () : "A" { () };
         "#;
-        let src_env = ParserSrcEnv::<TestLexerTypes>::new(src, None);
+        let src_env =
+            ParserSrcEnv::<TestLexerTypes>::new(src, None, crate::unstable_api::UnstableApi);
         let expected_errs = vec![HeaderError {
             kind: HeaderErrorKind::IllegalName,
             locations: vec![src.find_span("testfoo")],
         }];
-        match src_env.build_env(ParserBuildEnvArgs::new().mod_name(Some("test_module"))) {
+        match src_env.build_env(
+            ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi).mod_name(Some("test_module")),
+        ) {
             Err(ParserSrcEnvError::GrmtoolsSectionParseError(errs)) => {
                 assert_eq!(errs, expected_errs)
             }
@@ -1364,12 +1440,12 @@ mod test {
         %%
         start -> () : "A" { () };
         "#;
-        let src_env = ParserSrcEnv::<TestLexerTypes>::new(src, None);
-        let build_env = src_env
-            .build_env(ParserBuildEnvArgs::new().mod_name(Some("test_module")))
-            .unwrap();
-        match build_env.code_generator("timestamp") {
-            Err(ParserBuildEnvError::GrmtoolsSectionUnusedKeys(keys)) => {
+        let src_env =
+            ParserSrcEnv::<TestLexerTypes>::new(src, None, crate::unstable_api::UnstableApi);
+        match src_env.build_env(
+            ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi).mod_name(Some("test_module")),
+        ) {
+            Err(ParserSrcEnvError::GrmtoolsSectionUnusedKeys(keys)) => {
                 assert_eq!(
                     &keys,
                     &[
@@ -1396,9 +1472,13 @@ mod test {
         %%
         start -> () : "A" { () };
         "#;
-        let src_env = ParserSrcEnv::<TestLexerTypes>::new(src, None);
+        let src_env =
+            ParserSrcEnv::<TestLexerTypes>::new(src, None, crate::unstable_api::UnstableApi);
         let mut build_env = src_env
-            .build_env(ParserBuildEnvArgs::new().mod_name(Some("test_module")))
+            .build_env(
+                ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi)
+                    .mod_name(Some("test_module")),
+            )
             .unwrap();
         build_env.register_prefix("registered").unwrap();
         let found_prefixes = build_env

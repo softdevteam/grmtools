@@ -1,18 +1,17 @@
 use cfgrammar::{
     RIdx, Span, TIdx,
-    header::{
-        CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderValue, LRPAR_KEYS, Value,
-    },
+    header::Value,
     yacc::{YaccGrammar, YaccKind, YaccOriginalActionKind, ast::ASTWithValidityInfo},
 };
 use getopts::Options;
 use lrlex::{DefaultLexerTypes, LRLexError, LRNonStreamingLexerDef, LexerDef};
 use lrpar::{
     Lexeme, LexerTypes,
+    codegen::{ParserBuildEnvArgs, ParserBuildEnvError, ParserSrcEnv, ParserSrcEnvError},
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
     parser::{RTParserBuilder, RecoveryKind},
 };
-use lrtable::{Minimiser, StateTable, from_yacc};
+use lrtable::StateTable;
 use num_traits::ToPrimitive as _;
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use std::{
@@ -207,134 +206,84 @@ fn main() {
     let yacc_y_path = PathBuf::from(&matches.free[1]);
     let yacc_src = read_file(&yacc_y_path);
     let yacc_diag = SpannedDiagnosticFormatter::new(&yacc_src, &yacc_y_path);
-    // If we were given no yk_arg on the command line, require a grmtools section.
-    let parsed_header = GrmtoolsSectionParser::new(&yacc_src, yk_arg.is_none()).parse();
-    let parsed_header = match parsed_header {
-        Ok((parsed_header, _)) => parsed_header,
-        Err(errs) => {
-            eprintln!(
-                "{ERROR}{}",
-                yacc_diag.file_location_msg(" parsing the `%grmtools` section:", None)
-            );
-            for e in errs {
-                eprintln!("{}", indent("    ", &yacc_diag.format_error(e).to_string()));
-            }
-            std::process::exit(1);
-        }
-    };
-    let yk_header_val = parsed_header
-        .get("cfgrammar.yacckind")
-        .map(|HeaderValue(_, value)| match YaccKind::try_from(value) {
-            Err(e) => {
-                eprintln!(
-                    "{ERROR}{}",
-                    yacc_diag.file_location_msg(" parsing the `%grmtools` section:", None)
-                );
-                let spanned_e: HeaderError<Span> = HeaderError {
-                    kind: e.kind,
-                    locations: e.locations.to_vec(),
-                };
+    // We'll use the codegen process to parse and validate the %grmtools section.
+    let build_env = ParserSrcEnv::<DefaultLexerTypes<u32>>::new(
+        &yacc_src,
+        Some(&yacc_y_path),
+        lrpar::unstable_api::UnstableApi,
+    )
+    .yacckind(yk_arg)
+    .recoverer(rk_arg)
+    .build_env(ParserBuildEnvArgs::new(lrpar::unstable_api::UnstableApi));
+    if let Err(e) = &build_env {
+        match e {
+            ParserSrcEnvError::GrmtoolsSectionLookupError(e) => {
+                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
                 eprintln!(
                     "{}",
-                    indent("    ", &yacc_diag.format_error(spanned_e).to_string())
+                    indent("    ", &yacc_diag.format_error(e.clone()).to_string())
                 );
-                std::process::exit(1);
             }
-
-            Ok(yacc_kind) => yacc_kind,
-        });
-    let yacc_kind = yk_arg.unwrap_or(yk_header_val.unwrap_or(YaccKind::Grmtools));
-    let ast_validation = ASTWithValidityInfo::new(yacc_kind, &yacc_src);
-    let mut unused_keys = Vec::new();
-    // FIXME stop using hidden API
-    unused_keys.extend(
-        ast_validation
-            .iter_prefix_keys("cfgrammar")
-            .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key)),
-    );
-    unused_keys.extend(
-        ast_validation
-            .iter_prefix_keys("lrpar")
-            .filter(|(key, _)| !LRPAR_KEYS.contains(key)),
-    );
-
-    if !unused_keys.is_empty() {
-        eprintln!(
-            "{ERROR}{}",
-            yacc_diag.file_location_msg(" parsing the `%grmtools` section:", None)
-        );
-        for (_, span) in unused_keys {
-            eprintln!(
-                "{}",
-                indent(
-                    "    ",
-                    &yacc_diag
-                        .underline_span_with_text(
-                            span,
-                            "Unused key in grmtools section".to_string(),
-                            '^'
-                        )
-                        .to_string()
-                )
-            );
-        }
-        process::exit(1)
-    }
-    let rk_header_val = parsed_header
-        .get("lrpar.recoverer")
-        .map(
-            |HeaderValue(_, value)| match RecoveryKind::try_from(value) {
-                Err(e) => {
-                    eprintln!(
-                        "{ERROR}{}",
-                        yacc_diag.file_location_msg(" parsing the `%grmtools` section:", None)
-                    );
-                    let spanned_e: HeaderError<Span> = HeaderError {
-                        kind: e.kind,
-                        locations: e.locations.to_vec(),
-                    };
+            ParserSrcEnvError::GrmtoolsSectionParseError(errs) => {
+                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+                for e in errs {
                     eprintln!(
                         "{}",
-                        indent("    ", &yacc_diag.format_error(spanned_e).to_string())
+                        indent("    ", &yacc_diag.format_error(e.clone()).to_string())
                     );
-                    process::exit(1)
-                }
-                Ok(rk) => rk,
-            },
-        );
-    let recoverykind = rk_arg.unwrap_or(rk_header_val.unwrap_or(RecoveryKind::CPCTPlus));
-    let warnings = ast_validation.ast().warnings();
-    let res = YaccGrammar::new_from_ast_with_validity_info(&ast_validation);
-    let grm = match res {
-        Ok(x) => {
-            if !warnings.is_empty() {
-                eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
-                for w in warnings {
-                    eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
                 }
             }
-            x
-        }
-        Err(errs) => {
-            eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-            for e in errs {
-                eprintln!("{}", indent("    ", &yacc_diag.format_error(e).to_string()));
+            e @ ParserSrcEnvError::GrmtoolsSectionUnusedKeys(errs) => {
+                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+                for (_, span) in errs {
+                    eprintln!(
+                        "{}",
+                        yacc_diag.underline_span_with_text(*span, e.to_string(), '^')
+                    );
+                }
             }
-            eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
-            for w in warnings {
-                eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
+            e => {
+                eprintln!("{}", e);
             }
-            process::exit(1);
         }
-    };
-    let (sgraph, stable) = match from_yacc(&grm, Minimiser::Pager) {
-        Ok(x) => x,
-        Err(s) => {
-            eprintln!("{}: {}", yacc_y_path.display(), s);
-            process::exit(1);
+        eprintln!("{}", e);
+        std::process::exit(1);
+    }
+    let build_env = build_env.unwrap();
+    let warnings = build_env.warnings();
+    let codegen = build_env.code_generator("");
+    if let Err(e) = &codegen {
+        match e {
+            ParserBuildEnvError::YaccGrammarErrors(errs) => {
+                eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+                for e in errs {
+                    eprintln!(
+                        "{}",
+                        indent("    ", &yacc_diag.format_error(e.clone()).to_string())
+                    );
+                }
+                if !warnings.is_empty() {
+                    eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
+                    for w in warnings {
+                        eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
+                    }
+                }
+            }
+            e => {
+                eprintln!("{}", e);
+            }
         }
-    };
-
+        process::exit(1);
+    }
+    let codegen = codegen.unwrap();
+    let ast_validation = build_env.ast_with_validity_info();
+    if !warnings.is_empty() {
+        eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
+        for w in warnings {
+            eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
+        }
+    }
+    let (grm, sgraph, stable) = codegen.finish();
     if dump_state_graph {
         println!("Stategraph:\n{}\n", sgraph.pp_core_states(&grm));
     }
@@ -420,12 +369,12 @@ fn main() {
     }
 
     let parser_build_ctxt = ParserBuildCtxt {
-        header: parsed_header,
+        ast_validation,
         lexerdef,
         grm,
         stable,
         yacc_y_path,
-        recoverykind,
+        recoverykind: build_env.recoverer(),
     };
 
     if matches.free.len() == 3 {
@@ -449,12 +398,12 @@ fn main() {
     }
 }
 
-struct ParserBuildCtxt<LexerTypesT>
+struct ParserBuildCtxt<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: AsPrimitive<LexerTypesT::StorageT>,
 {
-    header: Header<Span>,
+    ast_validation: &'a ASTWithValidityInfo,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
     grm: YaccGrammar<LexerTypesT::StorageT>,
     yacc_y_path: PathBuf,
@@ -518,7 +467,7 @@ impl fmt::Display for NimbleparseError {
     }
 }
 
-impl<LexerTypesT> ParserBuildCtxt<LexerTypesT>
+impl<LexerTypesT> ParserBuildCtxt<'_, LexerTypesT>
 where
     LexerTypesT: LexerTypes<LexErrorT = LRLexError>,
     usize: AsPrimitive<LexerTypesT::StorageT>,
@@ -557,8 +506,12 @@ where
             );
         } else {
             // If given no input paths, try to find some with `test_files` in the header.
-            match self.header.get("lrpar.test_files") {
-                Some(HeaderValue(_, Value::Array(test_globs, _))) => {
+            match self.ast_validation.header_value_get(
+                "lrpar.test_files",
+                // To enable this unstable api from an external crate see the `_unstable_api feature`,
+                cfgrammar::unstable_api::UnstableApi,
+            ) {
+                Some((_, Value::Array(test_globs, _))) => {
                     for setting in test_globs {
                         match setting {
                             Value::String(s, _) => {

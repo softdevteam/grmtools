@@ -114,8 +114,13 @@ impl ASTWithValidityInfo {
         }
     }
 
+    #[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
     /// Performs a lookup in the grmtools section for an entry with the key `crate_name.key_name` and returns it.
-    pub fn header_value_get(&self, key: &str) -> Option<(Span, &Value<Span>)> {
+    pub fn header_value_get(
+        &self,
+        key: &str,
+        _: crate::unstable_api::UnstableApi,
+    ) -> Option<(Span, &Value<Span>)> {
         if let Some(HeaderValue(span, value)) = self.grmtools_section.get(key) {
             Some((*span, value))
         } else {
@@ -1108,7 +1113,7 @@ start -> () : "a" { () };
                 ),
             ),
         ] {
-            let value = ast_validity.header_value_get(&key);
+            let value = ast_validity.header_value_get(&key, crate::unstable_api::UnstableApi);
             assert_eq!(value, Some((expected_span, &expected_value)));
         }
         assert_eq!(
@@ -1119,7 +1124,7 @@ start -> () : "a" { () };
             vec![("test.unused", src.find_span("test.unused"))]
         );
         assert_eq!(
-            ast_validity.header_value_get("cfgrammar.yacckind"),
+            ast_validity.header_value_get("cfgrammar.yacckind", crate::unstable_api::UnstableApi),
             Some((
                 src.find_span("yacckind"),
                 &Value::Namespaced("Grmtools".to_string(), src.find_span("Grmtools"))
@@ -1133,7 +1138,7 @@ start -> () : "a" { () };
         );
 
         assert_eq!(
-            ast_validity.header_value_get("lrpar.recoverer"),
+            ast_validity.header_value_get("lrpar.recoverer", crate::unstable_api::UnstableApi),
             Some((
                 src.find_span("lrpar.recoverer"),
                 &Value::Namespaced("CPCTPlus".to_string(), src.find_span("CPCTPlus"))
@@ -1166,7 +1171,7 @@ start: "a" { () };
 "#;
         let ast_validity = ASTWithValidityInfo::from_str(src).unwrap();
         assert_eq!(
-            ast_validity.header_value_get("cfgrammar.yacckind"),
+            ast_validity.header_value_get("cfgrammar.yacckind", crate::unstable_api::UnstableApi),
             Some((
                 src.find_span("yacckind"),
                 &Value::Namespaced(
@@ -1197,7 +1202,7 @@ start: "a" { () };
 "#;
         let ast_validity = ASTWithValidityInfo::from_str(src).unwrap();
         assert_eq!(
-            ast_validity.header_value_get("cfgrammar.yacckind"),
+            ast_validity.header_value_get("cfgrammar.yacckind", crate::unstable_api::UnstableApi),
             Some((
                 src.find_span("yacckind"),
                 &Value::Namespaced(
@@ -1228,7 +1233,7 @@ start: "a" { () };
 "#;
         let ast_validity = ASTWithValidityInfo::from_str(src).unwrap();
         assert_eq!(
-            ast_validity.header_value_get("cfgrammar.yacckind"),
+            ast_validity.header_value_get("cfgrammar.yacckind", crate::unstable_api::UnstableApi),
             Some((
                 src.find_span("yacckind"),
                 &Value::Namespaced(
