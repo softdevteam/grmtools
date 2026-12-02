@@ -43,9 +43,9 @@ pub struct LexFlags {
     pub nest_limit: Option<u32>,
 }
 
-impl<T: Clone> TryFrom<&mut Header<T>> for LexFlags {
-    type Error = HeaderError<T>;
-    fn try_from(header: &mut Header<T>) -> Result<LexFlags, HeaderError<T>> {
+impl TryFrom<&mut Header> for LexFlags {
+    type Error = HeaderError;
+    fn try_from(header: &mut Header) -> Result<LexFlags, HeaderError> {
         let mut lex_flags = UNSPECIFIED_LEX_FLAGS;
         let LexFlags {
             dot_matches_new_line,
@@ -70,7 +70,7 @@ impl<T: Clone> TryFrom<&mut Header<T>> for LexFlags {
                             "LexFlags",
                             "Expected boolean".to_string(),
                         ),
-                        locations: vec![val.primary_location().clone()],
+                        locations: vec![val.primary_span()],
                     })?,
                     None => None,
                 }
@@ -94,7 +94,7 @@ impl<T: Clone> TryFrom<&mut Header<T>> for LexFlags {
                             "LexFlags",
                             "Expected numeric".to_string(),
                         ),
-                        locations: vec![val.primary_location().clone()],
+                        locations: vec![val.primary_span()],
                     })?,
                     None => None,
                 }

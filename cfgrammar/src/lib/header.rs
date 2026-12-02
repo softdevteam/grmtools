@@ -20,20 +20,20 @@ use std::{
 /// * An error during parsing the section.
 /// * An error resulting from a value in the section having an invalid value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeaderError<T> {
+pub struct HeaderError {
     pub kind: HeaderErrorKind,
-    pub locations: Vec<T>,
+    pub locations: Vec<Span>,
 }
 
-impl<T: fmt::Debug> Error for HeaderError<T> {}
-impl<T> fmt::Display for HeaderError<T> {
+impl Error for HeaderError {}
+impl fmt::Display for HeaderError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{}", self.kind)
     }
 }
 
-impl From<HeaderError<Span>> for YaccGrammarError {
-    fn from(e: HeaderError<Span>) -> YaccGrammarError {
+impl From<HeaderError> for YaccGrammarError {
+    fn from(e: HeaderError) -> YaccGrammarError {
         YaccGrammarError {
             kind: YaccGrammarErrorKind::Header(e.clone().kind, e.spanskind()),
             spans: e.locations,
@@ -41,12 +41,16 @@ impl From<HeaderError<Span>> for YaccGrammarError {
     }
 }
 
-impl Spanned for HeaderError<Span> {
+impl Spanned for HeaderError {
     fn spans(&self) -> &[Span] {
         self.locations.as_slice()
     }
+
     fn spanskind(&self) -> SpansKind {
-        self.spanskind()
+        match self.kind {
+            HeaderErrorKind::DuplicateEntry => SpansKind::DuplicationError,
+            _ => SpansKind::Error,
+        }
     }
 }
 
@@ -54,7 +58,7 @@ impl Spanned for HeaderError<Span> {
 // Thus we aren't worried about it being `pub`.
 #[derive(Debug, PartialEq, Clone)]
 #[doc(hidden)]
-pub struct HeaderValue<T>(pub T, pub Value<T>);
+pub struct HeaderValue(pub Span, pub Value);
 
 #[derive(Debug, Eq, PartialEq, Clone)]
 #[non_exhaustive]
@@ -110,11 +114,11 @@ pub struct GrmtoolsSectionParser<'input> {
 /// this should be a `Span`. For other values which stem from command line arguments, or a programmatic interface
 /// this should be a `Location`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub enum Value<T> {
-    String(String, T),
-    Num(u64, T),
-    Bool(bool, T),
-    Array(Vec<Value<T>>, T),
+pub enum Value {
+    String(String, Span),
+    Num(u64, Span),
+    Bool(bool, Span),
+    Array(Vec<Value>, Span),
     /// A Rust like value, with an optional type namespace.
     /// For instance, you can omit the optional prefix `YaccKind::`
     /// specifying `YaccKind::Grmtools` or `Grmtools`.
@@ -122,11 +126,11 @@ pub enum Value<T> {
     /// Further examples of `Namespaced` values:
     /// * YaccKind::Original(UserAction) or YaccKind::Original(YaccOriginalActionKind::UserAction)
     /// * Original(UserAction) or Original(YaccOriginalActionKind::UserAction)
-    Namespaced(String, T),
+    Namespaced(String, Span),
 }
 
-impl TryInto<bool> for &HeaderValue<Span> {
-    type Error = HeaderError<Span>;
+impl TryInto<bool> for &HeaderValue {
+    type Error = HeaderError;
     fn try_into(self) -> Result<bool, Self::Error> {
         macro_rules! fmt_err {
             ($found:literal,$span:ident) => {
@@ -147,8 +151,8 @@ impl TryInto<bool> for &HeaderValue<Span> {
 }
 macro_rules! try_into_numeric {
     ($typ:ty) => {
-        impl TryInto<$typ> for &HeaderValue<Span> {
-            type Error = HeaderError<Span>;
+        impl TryInto<$typ> for &HeaderValue {
+            type Error = HeaderError;
             fn try_into(self) -> Result<$typ, Self::Error> {
                 macro_rules! fmt_err {
                     ($found:literal,$span:ident) => {
@@ -182,16 +186,6 @@ try_into_numeric!(usize);
 try_into_numeric!(u32);
 try_into_numeric!(u16);
 try_into_numeric!(u8);
-
-impl<T> HeaderError<T> {
-    /// Returns the [SpansKind] associated with this error.
-    pub fn spanskind(&self) -> SpansKind {
-        match self.kind {
-            HeaderErrorKind::DuplicateEntry => SpansKind::DuplicationError,
-            _ => SpansKind::Error,
-        }
-    }
-}
 
 static RE_LEADING_WS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{Pattern_White_Space}]*").unwrap());
@@ -289,15 +283,15 @@ pub static REGEX_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 
 const MAGIC: &str = "%grmtools";
 
-fn add_duplicate_occurrence<T: Eq + PartialEq + Clone>(
-    errs: &mut Vec<HeaderError<T>>,
+fn add_duplicate_occurrence(
+    errs: &mut Vec<HeaderError>,
     kind: HeaderErrorKind,
-    orig_loc: T,
-    dup_loc: T,
+    orig_span: Span,
+    dup_span: Span,
 ) {
     if !errs.iter_mut().any(|e| {
-        if e.kind == kind && e.locations[0] == orig_loc {
-            e.locations.push(dup_loc.clone());
+        if e.kind == kind && e.locations[0] == orig_span {
+            e.locations.push(dup_span);
             true
         } else {
             false
@@ -305,13 +299,13 @@ fn add_duplicate_occurrence<T: Eq + PartialEq + Clone>(
     }) {
         errs.push(HeaderError {
             kind,
-            locations: vec![orig_loc, dup_loc],
+            locations: vec![orig_span, dup_span],
         });
     }
 }
 
 impl<'input> GrmtoolsSectionParser<'input> {
-    fn parse_value(&'_ self, mut i: usize) -> Result<(Value<Span>, usize), HeaderError<Span>> {
+    fn parse_value(&'_ self, mut i: usize) -> Result<(Value, usize), HeaderError> {
         i = self.parse_ws(i);
         match RE_DIGITS.find(&self.src[i..]) {
             Some(m) => {
@@ -378,7 +372,7 @@ impl<'input> GrmtoolsSectionParser<'input> {
     pub fn parse_key_value(
         &'_ self,
         mut i: usize,
-    ) -> Result<(String, Span, Value<Span>, usize), HeaderError<Span>> {
+    ) -> Result<(String, Span, Value, usize), HeaderError> {
         if let Some(j) = self.lookahead_is("!", i) {
             let (flag_name, k) = self.parse_name(j)?;
             Ok((
@@ -400,7 +394,7 @@ impl<'input> GrmtoolsSectionParser<'input> {
         }
     }
 
-    fn parse_namespaced(&self, mut i: usize) -> Result<((String, Span), usize), HeaderError<Span>> {
+    fn parse_namespaced(&self, mut i: usize) -> Result<((String, Span), usize), HeaderError> {
         // Either a name alone, or a type::name.
         let (name, j) = self.parse_name(i)?;
         let name_span = Span::new(i, j);
@@ -431,7 +425,7 @@ impl<'input> GrmtoolsSectionParser<'input> {
     }
 
     #[allow(clippy::type_complexity)]
-    pub fn parse(&'_ self) -> Result<(Header<Span>, usize), Vec<HeaderError<Span>>> {
+    pub fn parse(&'_ self) -> Result<(Header, usize), Vec<HeaderError>> {
         let mut errs = Vec::new();
         if let Some(mut i) = self.lookahead_is(MAGIC, self.parse_ws(0)) {
             let mut ret = Header::new();
@@ -464,7 +458,7 @@ impl<'input> GrmtoolsSectionParser<'input> {
                     };
                     match ret.entry(key) {
                         Entry::Occupied(orig) => {
-                            let HeaderValue(orig_loc, _): &HeaderValue<Span> = orig.get();
+                            let HeaderValue(orig_loc, _): &HeaderValue = orig.get();
                             add_duplicate_occurrence(
                                 &mut errs,
                                 HeaderErrorKind::DuplicateEntry,
@@ -524,7 +518,7 @@ impl<'input> GrmtoolsSectionParser<'input> {
         }
     }
 
-    fn parse_name(&self, i: usize) -> Result<(String, usize), HeaderError<Span>> {
+    fn parse_name(&self, i: usize) -> Result<(String, usize), HeaderError> {
         match RE_NAME.find(&self.src[i..]) {
             Some(m) => {
                 assert_eq!(m.start(), 0);
@@ -567,11 +561,11 @@ impl<'input> GrmtoolsSectionParser<'input> {
 
 /// A data structure representation of the %grmtools section.
 #[doc(hidden)]
-pub type Header<T> = HashMap<String, HeaderValue<T>>;
+pub type Header = HashMap<String, HeaderValue>;
 
-impl<T: Clone> TryFrom<&Value<T>> for YaccKind {
-    type Error = HeaderError<T>;
-    fn try_from(value: &Value<T>) -> Result<YaccKind, HeaderError<T>> {
+impl TryFrom<&Value> for YaccKind {
+    type Error = HeaderError;
+    fn try_from(value: &Value) -> Result<YaccKind, HeaderError> {
         match value {
             Value::Namespaced(kind, loc) => match kind.as_str() {
                 "YaccKind::Grmtools" | "Grmtools" => Ok(YaccKind::Grmtools),
@@ -596,26 +590,26 @@ impl<T: Clone> TryFrom<&Value<T>> for YaccKind {
                 }
                 _ => Err(HeaderError {
                     kind: HeaderErrorKind::InvalidEntry("cfgrammar.yacckind"),
-                    locations: vec![loc.clone()],
+                    locations: vec![*loc],
                 }),
             },
             val => Err(HeaderError {
                 kind: HeaderErrorKind::InvalidEntry("cfgrammar.yacckind"),
-                locations: vec![val.primary_location().clone()],
+                locations: vec![val.primary_span()],
             }),
         }
     }
 }
 
-impl<T> Value<T> {
+impl Value {
     #[doc(hidden)]
-    pub fn primary_location(&self) -> &T {
+    pub fn primary_span(&self) -> Span {
         match self {
-            Self::Array(_, loc)
-            | Self::Bool(_, loc)
-            | Self::Num(_, loc)
-            | Self::Namespaced(_, loc)
-            | Self::String(_, loc) => loc,
+            Self::Array(_, span)
+            | Self::Bool(_, span)
+            | Self::Num(_, span)
+            | Self::Namespaced(_, span)
+            | Self::String(_, span) => *span,
         }
     }
 }

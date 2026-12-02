@@ -137,8 +137,8 @@ impl fmt::Display for LexBuildError {
     }
 }
 
-impl From<HeaderError<Span>> for LexBuildError {
-    fn from(e: HeaderError<Span>) -> LexBuildError {
+impl From<HeaderError> for LexBuildError {
+    fn from(e: HeaderError) -> LexBuildError {
         LexBuildError {
             kind: LexErrorKind::Header(e.clone().kind, e.spanskind()),
             spans: e.locations,

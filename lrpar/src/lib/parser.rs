@@ -639,9 +639,9 @@ pub enum RecoveryKind {
     None,
 }
 
-impl TryFrom<&Value<Span>> for RecoveryKind {
-    type Error = cfgrammar::header::HeaderError<Span>;
-    fn try_from(rk: &Value<Span>) -> Result<RecoveryKind, Self::Error> {
+impl TryFrom<&Value> for RecoveryKind {
+    type Error = cfgrammar::header::HeaderError;
+    fn try_from(rk: &Value) -> Result<RecoveryKind, Self::Error> {
         match rk {
             Value::Namespaced(rs, loc) => match rs.as_str() {
                 "RecoveryKind::CPCTPlus" | "CPCTPlus" => Ok(RecoveryKind::CPCTPlus),
@@ -659,7 +659,7 @@ impl TryFrom<&Value<Span>> for RecoveryKind {
                     "RecoveryKind",
                     "Cannot convert to RecoveryKind".to_string(),
                 ),
-                locations: vec![*value.primary_location()],
+                locations: vec![value.primary_span()],
             }),
         }
     }

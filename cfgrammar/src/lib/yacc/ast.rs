@@ -42,7 +42,7 @@ impl fmt::Display for ASTModificationError {
 pub struct ASTWithValidityInfo {
     yacc_kind: YaccKind,
     ast: GrammarAST,
-    grmtools_section: Header<Span>,
+    grmtools_section: Header,
     errs: Vec<YaccGrammarError>,
 }
 
@@ -120,7 +120,7 @@ impl ASTWithValidityInfo {
         &self,
         key: &str,
         _: crate::unstable_api::UnstableApi,
-    ) -> Option<(Span, &Value<Span>)> {
+    ) -> Option<(Span, &Value)> {
         if let Some(HeaderValue(span, value)) = self.grmtools_section.get(key) {
             Some((*span, value))
         } else {
@@ -158,7 +158,7 @@ impl ASTWithValidityInfo {
     }
 
     #[doc(hidden)]
-    pub fn header(&self) -> &Header<Span> {
+    pub fn header(&self) -> &Header {
         &self.grmtools_section
     }
 }

@@ -54,8 +54,8 @@ const ACTIONS_KIND_HIDDEN: &str = "__GtActionsKindHidden";
 #[non_exhaustive]
 /// Errors produced by the parser source environment.
 pub enum ParserSrcEnvError {
-    GrmtoolsSectionParseError(Vec<HeaderError<Span>>),
-    GrmtoolsSectionLookupError(HeaderError<Span>),
+    GrmtoolsSectionParseError(Vec<HeaderError>),
+    GrmtoolsSectionLookupError(HeaderError),
     GrmtoolsSectionUnusedKeys(Vec<(String, Span)>),
     MissingYaccKind,
     MissingModName,
@@ -84,14 +84,14 @@ pub enum CodegenError {
     WincodeError(wincode::WriteError),
 }
 
-impl From<Vec<HeaderError<Span>>> for ParserSrcEnvError {
-    fn from(it: Vec<HeaderError<Span>>) -> Self {
+impl From<Vec<HeaderError>> for ParserSrcEnvError {
+    fn from(it: Vec<HeaderError>) -> Self {
         ParserSrcEnvError::GrmtoolsSectionParseError(it)
     }
 }
 
-impl From<HeaderError<Span>> for ParserSrcEnvError {
-    fn from(it: HeaderError<Span>) -> Self {
+impl From<HeaderError> for ParserSrcEnvError {
+    fn from(it: HeaderError) -> Self {
         ParserSrcEnvError::GrmtoolsSectionLookupError(it)
     }
 }
@@ -357,7 +357,7 @@ where
     fn resolve_ast_with_validity_info(
         &mut self,
         from_ast: Option<&ASTWithValidityInfo>,
-        header: &Header<Span>,
+        header: &Header,
     ) -> Result<ASTWithValidityInfo, ParserSrcEnvError> {
         if let Some(ast) = from_ast {
             Ok(ast.clone())
@@ -376,10 +376,7 @@ where
     }
 
     /// Looks up the `recoverer` field in the header defaults to `CPCTPlus` if unfound.
-    fn resolve_recoverer(
-        &mut self,
-        header: &Header<Span>,
-    ) -> Result<RecoveryKind, ParserSrcEnvError> {
+    fn resolve_recoverer(&mut self, header: &Header) -> Result<RecoveryKind, ParserSrcEnvError> {
         let rk_val = header
             .get("lrpar.recoverer")
             .map(|HeaderValue(_, rk_val)| rk_val);
@@ -397,7 +394,7 @@ where
     /// as used, and defaults to `VariableSizedInteger` if unfound.
     fn resolve_serialisation_format(
         &mut self,
-        header: &Header<Span>,
+        header: &Header,
     ) -> Result<SerialisationFormat, ParserSrcEnvError> {
         if let Some(ec_val) = header
             .get("lrpar.serialisation_format")
