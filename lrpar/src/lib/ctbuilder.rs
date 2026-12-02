@@ -26,7 +26,6 @@ use crate::{
 use crate::unstable_api::UnstableApi;
 
 use cfgrammar::{
-    Span,
     header::{Header, HeaderError, HeaderErrorKind, Value},
     yacc::{YaccGrammar, YaccKind, ast::ASTWithValidityInfo},
 };
@@ -134,9 +133,9 @@ pub enum SerialisationFormat {
     VariableSizedInteger,
 }
 
-impl TryFrom<&Value<Span>> for SerialisationFormat {
-    type Error = HeaderError<Span>;
-    fn try_from(value: &Value<Span>) -> Result<SerialisationFormat, HeaderError<Span>> {
+impl TryFrom<&Value> for SerialisationFormat {
+    type Error = HeaderError;
+    fn try_from(value: &Value) -> Result<SerialisationFormat, HeaderError> {
         match value {
             Value::Namespaced(serialisation_fmt, span) => match serialisation_fmt.as_str() {
                 "SerialisationFormat::FixedSizeInteger" | "FixedSizeInteger" => {
@@ -152,7 +151,7 @@ impl TryFrom<&Value<Span>> for SerialisationFormat {
             },
             val => Err(HeaderError {
                 kind: HeaderErrorKind::InvalidEntry("serialisation_format"),
-                locations: vec![*val.primary_location()],
+                locations: vec![val.primary_span()],
             }),
         }
     }
@@ -189,7 +188,7 @@ where
     inspect_rt: Option<
         Box<
             dyn for<'b> FnMut(
-                &'b Header<Span>,
+                &'b Header,
                 RTParserBuilder<LexerTypesT::StorageT, LexerTypesT>,
                 &'b HashMap<String, LexerTypesT::StorageT>,
                 &PathBuf,
@@ -430,7 +429,7 @@ where
         mut self,
         cb: Box<
             dyn for<'b, 'y> FnMut(
-                &'b Header<Span>,
+                &'b Header,
                 RTParserBuilder<'y, StorageT, LexerTypesT>,
                 &'b HashMap<String, StorageT>,
                 &PathBuf,

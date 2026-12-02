@@ -46,11 +46,11 @@ pub enum LexerKind {
     LRNonStreamingLexer,
 }
 
-impl<T: Clone> TryFrom<&Value<T>> for LexerKind {
-    type Error = cfgrammar::header::HeaderError<T>;
-    fn try_from(it: &Value<T>) -> Result<LexerKind, Self::Error> {
+impl TryFrom<&Value> for LexerKind {
+    type Error = cfgrammar::header::HeaderError;
+    fn try_from(it: &Value) -> Result<LexerKind, Self::Error> {
         match it {
-            Value::Namespaced(rs, loc) => match rs.as_str() {
+            Value::Namespaced(rs, span) => match rs.as_str() {
                 "LexerKind::LRNonStreamingLexer" | "LRNonStreamingLexer" => {
                     Ok(LexerKind::LRNonStreamingLexer)
                 }
@@ -59,7 +59,7 @@ impl<T: Clone> TryFrom<&Value<T>> for LexerKind {
                         "LexerKind",
                         "Expected `LexerKind`".to_string(),
                     ),
-                    locations: vec![loc.clone()],
+                    locations: vec![*span],
                 }),
             },
             val => Err(HeaderError {
@@ -67,7 +67,7 @@ impl<T: Clone> TryFrom<&Value<T>> for LexerKind {
                     "LexerKind",
                     "Expected `LexerKind`".to_string(),
                 ),
-                locations: vec![val.primary_location().clone()],
+                locations: vec![val.primary_span()],
             }),
         }
     }

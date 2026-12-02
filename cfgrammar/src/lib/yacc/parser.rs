@@ -294,7 +294,7 @@ pub(crate) struct YaccParser<'a> {
     src: &'a str,
     num_newlines: usize,
     ast: GrammarAST,
-    header: Option<Header<Span>>,
+    header: Option<Header>,
     global_actiontype: Option<(String, Span)>,
 }
 
@@ -374,7 +374,7 @@ impl YaccParser<'_> {
         }
     }
 
-    pub(crate) fn build(self) -> (GrammarAST, Header<Span>) {
+    pub(crate) fn build(self) -> (GrammarAST, Header) {
         (self.ast, self.header.expect("set by parse()"))
     }
 

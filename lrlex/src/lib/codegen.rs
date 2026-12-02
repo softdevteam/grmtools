@@ -1,7 +1,4 @@
-use cfgrammar::{
-    Span,
-    header::{GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue},
-};
+use cfgrammar::header::{GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue};
 use lrpar::LexerTypes;
 
 use crate::{
@@ -25,20 +22,20 @@ static RE_TOKEN_ID: LazyLock<Regex> =
 
 #[non_exhaustive]
 pub(crate) enum LexerSrcEnvError {
-    GrmtoolsSectionError(Vec<HeaderError<Span>>),
-    GrmtoolsSectionLookupError(HeaderError<Span>),
+    GrmtoolsSectionError(Vec<HeaderError>),
+    GrmtoolsSectionLookupError(HeaderError),
     MissingModName,
     LexBuildErrors(Vec<LexBuildError>),
 }
 
-impl From<Vec<HeaderError<Span>>> for LexerSrcEnvError {
-    fn from(it: Vec<HeaderError<Span>>) -> Self {
+impl From<Vec<HeaderError>> for LexerSrcEnvError {
+    fn from(it: Vec<HeaderError>) -> Self {
         LexerSrcEnvError::GrmtoolsSectionError(it)
     }
 }
 
-impl From<HeaderError<Span>> for LexerSrcEnvError {
-    fn from(it: HeaderError<Span>) -> Self {
+impl From<HeaderError> for LexerSrcEnvError {
+    fn from(it: HeaderError) -> Self {
         LexerSrcEnvError::GrmtoolsSectionLookupError(it)
     }
 }
@@ -170,14 +167,14 @@ where
         }
     }
 
-    fn parse_header(&self) -> Result<(Header<Span>, usize), Vec<HeaderError<Span>>> {
+    fn parse_header(&self) -> Result<(Header, usize), Vec<HeaderError>> {
         GrmtoolsSectionParser::new(self.src, false).parse()
     }
 
     fn merge_lex_flags(
         &self,
         lex_flags: &mut LexFlags,
-        header: &Header<Span>,
+        header: &Header,
     ) -> Result<(), LexerSrcEnvError> {
         macro_rules! cvt_bool {
             ($key:literal,$field:ident,$errs:ident) => {
@@ -210,7 +207,7 @@ where
                             locations: vec![header_value.0],
                         });
                     } else {
-                        let val: Result<$typ, HeaderError<Span>> = header_value.try_into();
+                        let val: Result<$typ, HeaderError> = header_value.try_into();
                         match val {
                             Ok(num) => {
                                 lex_flags.$field = Some(num);
