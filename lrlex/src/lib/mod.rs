@@ -119,7 +119,9 @@ impl Spanned for LexBuildError {
 impl fmt::Display for LexBuildError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let s = match &self.kind {
-            LexErrorKind::VerbatimNotSupported => "Verbatim code not supported, to ignore verbatim code enable the `ignore_verbatim_code` flag",
+            LexErrorKind::VerbatimNotSupported => {
+                "Verbatim code not supported, to ignore verbatim code enable the `ignore_verbatim_code` flag"
+            }
             LexErrorKind::PrematureEnd => "File ends prematurely",
             LexErrorKind::RoutinesNotSupported => "Routines not currently supported",
             LexErrorKind::UnknownDeclaration => "Unknown declaration",
