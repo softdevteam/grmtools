@@ -1,0 +1,14 @@
+name: error on verbatim code in lrlex
+grammar: |
+    %grmtools{
+        yacckind: Original(NoAction),
+    }
+    %start Start
+    %%
+    Start: 'A';
+
+lexer: |
+    %%
+     treat any line that starts with initial leading whitespace like this, as an error.
+    a 'A'
+    [\t\n ]+ ;

@@ -160,6 +160,7 @@ where
             octal,
             posix_escapes,
             case_insensitive,
+            ignore_verbatim_code,
             ignore_whitespace,
             swap_greed,
             unicode,
@@ -174,6 +175,7 @@ where
         *allow_wholeline_comments =
             allow_wholeline_comments.or(DEFAULT_LEX_FLAGS.allow_wholeline_comments);
         *case_insensitive = case_insensitive.or(DEFAULT_LEX_FLAGS.case_insensitive);
+        *ignore_verbatim_code = ignore_verbatim_code.or(DEFAULT_LEX_FLAGS.ignore_verbatim_code);
         *ignore_whitespace = ignore_whitespace.or(DEFAULT_LEX_FLAGS.ignore_whitespace);
         *swap_greed = swap_greed.or(DEFAULT_LEX_FLAGS.swap_greed);
         *unicode = unicode.or(DEFAULT_LEX_FLAGS.unicode);
@@ -418,11 +420,14 @@ where
             // Previously we allowed these, and trimmed leading spaces, parsing any rules after them. Currently we will emit an error.
             let j = self.parse_ws(i)?;
             if j != i {
-                let err = LexBuildError {
-                    kind: LexErrorKind::VerbatimNotSupported,
-                    spans: vec![Span::new(i, i + line_len)],
-                };
-                errs.push(err);
+                if let Some(false) = self.lex_flags.ignore_verbatim_code {
+                    let err = LexBuildError {
+                        kind: LexErrorKind::VerbatimNotSupported,
+                        spans: vec![Span::new(i, i + line_len)],
+                    };
+                    errs.push(err);
+                }
+
                 i += line_len;
                 continue;
             }

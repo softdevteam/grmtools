@@ -228,6 +228,7 @@ where
             errs
         );
         cvt_bool!("lrlex.posix_escapes", posix_escapes, errs);
+        cvt_bool!("lrlex.ignore_verbatim_code", ignore_verbatim_code, errs);
         cvt_bool!("regex.dot_matches_new_line", dot_matches_new_line, errs);
         cvt_bool!("regex.multi_line", multi_line, errs);
         cvt_bool!("regex.swap_greed", swap_greed, errs);
@@ -382,6 +383,7 @@ where
             case_insensitive,
             unicode,
             swap_greed,
+            ignore_verbatim_code,
             ignore_whitespace,
             size_limit,
             dfa_size_limit,
@@ -396,6 +398,7 @@ where
         let unicode = QuoteOption(unicode.as_ref());
         let swap_greed = QuoteOption(swap_greed.as_ref());
         let ignore_whitespace = QuoteOption(ignore_whitespace.as_ref());
+        let ignore_verbatim_code = QuoteOption(ignore_verbatim_code.as_ref());
         let size_limit = QuoteOption(size_limit.as_ref());
         let dfa_size_limit = QuoteOption(dfa_size_limit.as_ref());
         let nest_limit = QuoteOption(nest_limit.as_ref());
@@ -411,6 +414,7 @@ where
             lex_flags.case_insensitive = #case_insensitive.or(::lrlex::DEFAULT_LEX_FLAGS.case_insensitive);
             lex_flags.unicode = #unicode.or(::lrlex::DEFAULT_LEX_FLAGS.unicode);
             lex_flags.swap_greed = #swap_greed.or(::lrlex::DEFAULT_LEX_FLAGS.swap_greed);
+            lex_flags.ignore_verbatim_code = #ignore_verbatim_code.or(::lrlex::DEFAULT_LEX_FLAGS.ignore_verbatim_code);
             lex_flags.ignore_whitespace = #ignore_whitespace.or(::lrlex::DEFAULT_LEX_FLAGS.ignore_whitespace);
             lex_flags.size_limit = #size_limit.or(::lrlex::DEFAULT_LEX_FLAGS.size_limit);
             lex_flags.dfa_size_limit = #dfa_size_limit.or(::lrlex::DEFAULT_LEX_FLAGS.dfa_size_limit);
