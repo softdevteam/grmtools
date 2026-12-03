@@ -536,22 +536,13 @@ where
             let mut out = String::new();
             for e in es {
                 match e {
-                    ParserSrcEnvError::GrmtoolsSectionParseError(e) => {
+                    ParserSrcEnvError::HeaderError(e) => {
                         out.push_str(&format!(
                             "\n{ERROR}{}\n",
-                            yacc_diag.file_location_msg(" parsing the `%grmtools` section", None)
+                            yacc_diag.file_location_msg(" in the `%grmtools` section", None)
                         ));
                         out.push_str(&indent("     ", &yacc_diag.format_error(e).to_string()));
                         out.push('\n');
-                    }
-                    ref e @ ParserSrcEnvError::GrmtoolsSectionInvalidKey(_, key_span, _) => {
-                        let mut out = String::new();
-                        out.push_str(&format!("{ERROR}{}", yacc_diag.file_location_msg("", None)));
-
-                        out.push_str(&indent(
-                            "     ",
-                            &yacc_diag.underline_span_with_text(key_span, e.to_string(), '^'),
-                        ));
                     }
                     e => {
                         out.push_str(&e.to_string());

@@ -218,26 +218,11 @@ fn main() {
     if let Err(es) = &build_env {
         for e in es {
             match e {
-                ParserSrcEnvError::GrmtoolsSectionLookupError(e) => {
+                ParserSrcEnvError::HeaderError(e) => {
                     eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
                     eprintln!(
                         "{}",
                         indent("    ", &yacc_diag.format_error(e.clone()).to_string())
-                    );
-                }
-                ParserSrcEnvError::GrmtoolsSectionParseError(e) => {
-                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-                    eprintln!(
-                        "{}",
-                        indent("    ", &yacc_diag.format_error(e.clone()).to_string())
-                    );
-                }
-                e @ ParserSrcEnvError::GrmtoolsSectionInvalidKey(_, span, _) => {
-                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
-
-                    eprintln!(
-                        "{}",
-                        yacc_diag.underline_span_with_text(*span, e.to_string(), '^')
                     );
                 }
                 e => {

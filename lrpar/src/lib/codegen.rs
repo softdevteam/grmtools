@@ -30,8 +30,11 @@ use crate::{
 };
 
 use cfgrammar::{
-    RIdx, Span, Symbol,
-    header::{CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderValue, LRPAR_KEYS},
+    RIdx, Symbol,
+    header::{
+        CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
+        LRPAR_KEYS,
+    },
     yacc::{
         YaccGrammar, YaccGrammarError, YaccGrammarWarning, YaccKind, YaccOriginalActionKind,
         ast::ASTWithValidityInfo,
@@ -54,11 +57,15 @@ const ACTIONS_KIND_HIDDEN: &str = "__GtActionsKindHidden";
 #[non_exhaustive]
 /// Errors produced by the parser source environment.
 pub enum ParserSrcEnvError {
-    GrmtoolsSectionParseError(HeaderError),
-    GrmtoolsSectionLookupError(HeaderError),
-    GrmtoolsSectionInvalidKey(String, Span, &'static str),
+    HeaderError(HeaderError),
     MissingYaccKind,
     MissingModName,
+}
+
+impl From<HeaderError> for ParserSrcEnvError {
+    fn from(it: HeaderError) -> ParserSrcEnvError {
+        ParserSrcEnvError::HeaderError(it)
+    }
 }
 
 #[derive(Debug)]
@@ -119,11 +126,7 @@ impl From<wincode::WriteError> for CodegenError {
 impl fmt::Display for ParserSrcEnvError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&match self {
-            Self::GrmtoolsSectionParseError(e) => e.to_string(),
-            Self::GrmtoolsSectionLookupError(e) => e.to_string(),
-            Self::GrmtoolsSectionInvalidKey(key, _, reason) => {
-                format!("Invalid key '{key}' in %grmtools header: {reason}")
-            }
+            Self::HeaderError(e) => e.to_string(),
             Self::MissingYaccKind => "Code generator cannot resolve yacc kind".to_string(),
             Self::MissingModName => "Code generator requires a mod name".to_string(),
         })
@@ -348,10 +351,9 @@ where
             Ok(ASTWithValidityInfo::new(yk, self.src))
         } else if let Some(yk) = header
             .get("cfgrammar.yacckind")
-            .map(|HeaderValue(_, val)| val)
-            .map(YaccKind::try_from)
+            .map(|HeaderValue(_, val)| YaccKind::try_from(val))
             .transpose()
-            .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?
+            .map_err(ParserSrcEnvError::HeaderError)?
         {
             Ok(ASTWithValidityInfo::new(yk, self.src))
         } else {
@@ -367,8 +369,7 @@ where
         if let Some(rk) = self.recoverer {
             Ok(rk)
         } else if let Some(rk_val) = rk_val {
-            Ok(RecoveryKind::try_from(rk_val)
-                .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?)
+            Ok(RecoveryKind::try_from(rk_val).map_err(ParserSrcEnvError::HeaderError)?)
         } else {
             // Fallback to the default recoverykind.
             Ok(RecoveryKind::CPCTPlus)
@@ -385,8 +386,7 @@ where
             .get("lrpar.serialisation_format")
             .map(|HeaderValue(_, ec_val)| ec_val)
         {
-            Ok(SerialisationFormat::try_from(ec_val)
-                .map_err(ParserSrcEnvError::GrmtoolsSectionLookupError)?)
+            Ok(SerialisationFormat::try_from(ec_val).map_err(ParserSrcEnvError::HeaderError)?)
         } else {
             Ok(SerialisationFormat::VariableSizedInteger)
         }
@@ -416,11 +416,13 @@ where
                 .iter_prefix_keys("cfgrammar")
                 .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .map(|(s, span)| {
-                    ParserSrcEnvError::GrmtoolsSectionInvalidKey(
-                        s.to_string(),
-                        span,
-                        "unrecognized key",
-                    )
+                    ParserSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "unrecognized key",
+                        },
+                        locations: vec![span],
+                    })
                 }),
         );
         errs.extend(
@@ -428,11 +430,13 @@ where
                 .iter_prefix_keys("lrpar")
                 .filter(|(key, _)| !LRPAR_KEYS.contains(key))
                 .map(|(s, span)| {
-                    ParserSrcEnvError::GrmtoolsSectionInvalidKey(
-                        s.to_string(),
-                        span,
-                        "unrecognized key",
-                    )
+                    ParserSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "unrecognized key",
+                        },
+                        locations: vec![span],
+                    })
                 }),
         );
         if !errs.is_empty() {
@@ -456,7 +460,7 @@ where
             Ok((header, _)) => header,
             Err(es) => {
                 for e in es {
-                    errs.push(ParserSrcEnvError::GrmtoolsSectionParseError(e))
+                    errs.push(e.into())
                 }
                 return Err(errs);
             }
@@ -1429,10 +1433,13 @@ mod test {
         "#;
         let src_env =
             ParserSrcEnv::<TestLexerTypes>::new(src, None, crate::unstable_api::UnstableApi);
-        let expected_errs = vec![ParserSrcEnvError::GrmtoolsSectionParseError(HeaderError {
-            kind: HeaderErrorKind::IllegalName,
-            locations: vec![src.find_span("testfoo")],
-        })];
+        let expected_errs = vec![
+            HeaderError {
+                kind: HeaderErrorKind::IllegalName,
+                locations: vec![src.find_span("testfoo")],
+            }
+            .into(),
+        ];
         match src_env.build_env(
             ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi).mod_name(Some("test_module")),
         ) {
@@ -1463,16 +1470,20 @@ mod test {
                 assert_eq!(
                     &errs,
                     &[
-                        ParserSrcEnvError::GrmtoolsSectionInvalidKey(
-                            "cfgrammar.unknown".to_string(),
-                            src.find_span("cfgrammar.unknown"),
-                            "unrecognized key"
-                        ),
-                        ParserSrcEnvError::GrmtoolsSectionInvalidKey(
-                            "lrpar.unknown".to_string(),
-                            src.find_span("lrpar.unknown"),
-                            "unrecognized key"
-                        )
+                        ParserSrcEnvError::HeaderError(HeaderError {
+                            kind: HeaderErrorKind::InvalidKey {
+                                key: "cfgrammar.unknown".to_string(),
+                                reason: "unrecognized key",
+                            },
+                            locations: vec![src.find_span("cfgrammar.unknown")]
+                        }),
+                        ParserSrcEnvError::HeaderError(HeaderError {
+                            kind: HeaderErrorKind::InvalidKey {
+                                key: "lrpar.unknown".to_string(),
+                                reason: "unrecognized key",
+                            },
+                            locations: vec![src.find_span("lrpar.unknown")]
+                        }),
                     ]
                 );
             }
