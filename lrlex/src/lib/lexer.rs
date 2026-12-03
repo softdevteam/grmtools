@@ -32,6 +32,7 @@ pub struct LexFlags {
     pub octal: Option<bool>,
     pub posix_escapes: Option<bool>,
     pub allow_wholeline_comments: Option<bool>,
+    pub ignore_verbatim_code: Option<bool>,
 
     // All the following values when `None` default to the `regex` crate's default value.
     pub case_insensitive: Option<bool>,
@@ -55,6 +56,7 @@ impl TryFrom<&mut Header> for LexFlags {
             allow_wholeline_comments,
             case_insensitive,
             swap_greed,
+            ignore_verbatim_code,
             ignore_whitespace,
             unicode,
             size_limit,
@@ -83,6 +85,7 @@ impl TryFrom<&mut Header> for LexFlags {
         cvt_flag!(lrlex, allow_wholeline_comments);
         cvt_flag!(regex, case_insensitive);
         cvt_flag!(regex, swap_greed);
+        cvt_flag!(regex, ignore_verbatim_code);
         cvt_flag!(regex, ignore_whitespace);
         cvt_flag!(regex, unicode);
         macro_rules! cvt_num {
@@ -116,6 +119,7 @@ pub const DEFAULT_LEX_FLAGS: LexFlags = LexFlags {
     octal: Some(true),
     posix_escapes: Some(false),
     case_insensitive: None,
+    ignore_verbatim_code: Some(false),
     ignore_whitespace: None,
     swap_greed: None,
     unicode: None,
@@ -133,6 +137,7 @@ pub const UNSPECIFIED_LEX_FLAGS: LexFlags = LexFlags {
     octal: None,
     posix_escapes: None,
     case_insensitive: None,
+    ignore_verbatim_code: None,
     ignore_whitespace: None,
     swap_greed: None,
     unicode: None,

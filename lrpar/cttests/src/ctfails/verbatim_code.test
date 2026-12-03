@@ -1,0 +1,16 @@
+name: error on verbatim code in lrlex
+grammar: |
+    %grmtools{
+        yacckind: Original(NoAction),
+    }
+    %start Start
+    %%
+    Start: 'ANY' | 'a' | 'NL';
+
+lexer: |
+    %grmtools{!dot_matches_new_line, octal, size_limit: 1048576}
+    %%
+     // verbatim code disguised as comment.
+    \141 'a'
+    . 'ANY'
+    [\n] 'NL'
