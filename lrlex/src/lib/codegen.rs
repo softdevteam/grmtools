@@ -228,6 +228,7 @@ where
             errs
         );
         cvt_bool!("lrlex.posix_escapes", posix_escapes, errs);
+        cvt_bool!("lrlex.ignore_verbatim_code", ignore_verbatim_code, errs);
         cvt_bool!("regex.dot_matches_new_line", dot_matches_new_line, errs);
         cvt_bool!("regex.multi_line", multi_line, errs);
         cvt_bool!("regex.swap_greed", swap_greed, errs);

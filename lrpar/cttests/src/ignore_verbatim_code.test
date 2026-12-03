@@ -1,17 +1,19 @@
 name: ignore verbatim code in lrlex
 grammar: |
-    %grmtools{
-        yacckind: Original(NoAction),
-        ignore_verbatim_code,
-    }
+    %grmtools{yacckind: Original(NoAction)}
     %start Start
     %%
-     // comment starting with whitespace
     Start: 'ANY' | 'a' | 'NL';
 
 lexer: |
-    %grmtools{!dot_matches_new_line, octal, size_limit: 1048576}
+    %grmtools{
+        !dot_matches_new_line,
+        octal,
+        ignore_verbatim_code,
+        size_limit: 1048576
+    }
     %%
+     // verbatim code
     \141 'a'
     . 'ANY'
     [\n] 'NL'
