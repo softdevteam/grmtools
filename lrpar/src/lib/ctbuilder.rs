@@ -29,7 +29,6 @@ use cfgrammar::{
     header::{Header, HeaderError, HeaderErrorKind, Value},
     yacc::{YaccGrammar, YaccKind, ast::ASTWithValidityInfo},
 };
-use filetime::FileTime;
 use lrtable::{StateGraph, StateTable, statetable::Conflicts};
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use wincode::{SchemaRead, SchemaReadOwned, SchemaWrite};
@@ -418,7 +417,7 @@ where
     #[cfg(test)]
     pub fn inspect_recoverer(
         mut self,
-        cb: Box<dyn for<'h, 'y> Fn(RecoveryKind) -> Result<(), Box<dyn Error>>>,
+        cb: Box<dyn Fn(RecoveryKind) -> Result<(), Box<dyn Error>>>,
     ) -> Self {
         self.inspect_callback = Some(cb);
         self
@@ -632,8 +631,7 @@ where
         // cases.
         if let Ok(ref inmd) = fs::metadata(grmp)
             && let Ok(ref out_rs_md) = fs::metadata(outp)
-            && FileTime::from_last_modification_time(out_rs_md)
-                > FileTime::from_last_modification_time(inmd)
+            && out_rs_md.modified()? > inmd.modified()?
             && let Ok(outc) = read_to_string(outp)
         {
             if outc.contains(&cache) {

@@ -28,7 +28,6 @@ lrtable = { path="../lrtable", version = "0.15", features = ["wincode"] }
 
 wincode = { workspace = true, features = ["derive"] }
 cactus.workspace = true
-filetime.workspace = true
 indexmap.workspace = true
 num-traits.workspace = true
 packedvec.workspace = true

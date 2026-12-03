@@ -153,6 +153,7 @@ macro_rules! try_into_numeric {
     ($typ:ty) => {
         impl TryInto<$typ> for &HeaderValue {
             type Error = HeaderError;
+            #[allow(unreachable_code)]
             fn try_into(self) -> Result<$typ, Self::Error> {
                 macro_rules! fmt_err {
                     ($found:literal,$span:ident) => {
