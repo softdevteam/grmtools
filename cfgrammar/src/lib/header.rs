@@ -172,7 +172,6 @@ macro_rules! try_into_numeric {
                     }),
                     Value::Bool(_, span) => fmt_err!("Found bool", span),
                     Value::String(_, span) => fmt_err!("Found string", span),
-
                     Value::Array(_, span) => fmt_err!("Found array", span),
                     Value::Namespaced(_, span) => fmt_err!("Found namespaced value", span),
                 }
