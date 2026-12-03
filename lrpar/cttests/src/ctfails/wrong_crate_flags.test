@@ -1,0 +1,16 @@
+name: lrlex flag in lrpar
+grammar: |
+    %grmtools{
+        yacckind: Original(NoAction),
+        allow_wholeline_comments,
+    }
+    %start Start
+    %%
+    Start: 'ANY' | 'a' | 'NL';
+
+lexer: |
+    %grmtools{!dot_matches_new_line, octal, size_limit: 1048576}
+    %%
+    \141 'a'
+    . 'ANY'
+    [\n] 'NL'

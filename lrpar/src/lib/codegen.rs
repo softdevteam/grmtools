@@ -439,6 +439,32 @@ where
                     })
                 }),
         );
+        errs.extend(
+            ast_with_validity_info
+                .iter_prefix_keys("lrlex")
+                .map(|(s, span)| {
+                    ParserSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "lrpar does not support keys with the lrlex prefix",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
+        errs.extend(
+            ast_with_validity_info
+                .iter_prefix_keys("regex")
+                .map(|(s, span)| {
+                    ParserSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "lrpar does not support keys with the regex prefix",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
         if !errs.is_empty() {
             return Err(errs);
         }
