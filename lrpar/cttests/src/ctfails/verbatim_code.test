@@ -8,7 +8,6 @@ grammar: |
     Start: 'A';
 
 lexer: |
-    %grmtools{}
     %%
      treat any line that starts with initial leading whitespace like this, as an error.
     a 'A'
