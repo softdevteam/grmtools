@@ -88,14 +88,10 @@ impl TryFrom<&mut Header> for LexFlags {
         macro_rules! cvt_num {
             ($prefix:ident, $it:ident, $num_ty: ty) => {
                 *$it = match header.get(stringify!($prefix.$it)) {
-                    Some(HeaderValue(_, Value::Num(n, _))) => Some(*n as $num_ty),
-                    Some(HeaderValue(_, val)) => Err(HeaderError {
-                        kind: HeaderErrorKind::ConversionError(
-                            "LexFlags",
-                            "Expected numeric".to_string(),
-                        ),
-                        locations: vec![val.primary_span()],
-                    })?,
+                    Some(header_value) => {
+                        let val: $num_ty = header_value.try_into()?;
+                        Some(val)
+                    }
                     None => None,
                 }
             };
