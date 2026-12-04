@@ -11,3 +11,4 @@ lexer: |
     %%
      treat any line that starts with initial leading whitespace like this, as an error.
     a 'A'
+    [\t\n ]+ ;

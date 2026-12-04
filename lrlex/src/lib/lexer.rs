@@ -78,14 +78,14 @@ impl TryFrom<&mut Header> for LexFlags {
                 }
             };
         }
+        cvt_flag!(lrlex, allow_wholeline_comments);
+        cvt_flag!(lrlex, ignore_verbatim_code);
+        cvt_flag!(lrlex, posix_escapes);
         cvt_flag!(regex, dot_matches_new_line);
         cvt_flag!(regex, multi_line);
         cvt_flag!(regex, octal);
-        cvt_flag!(lrlex, posix_escapes);
-        cvt_flag!(lrlex, allow_wholeline_comments);
         cvt_flag!(regex, case_insensitive);
         cvt_flag!(regex, swap_greed);
-        cvt_flag!(regex, ignore_verbatim_code);
         cvt_flag!(regex, ignore_whitespace);
         cvt_flag!(regex, unicode);
         macro_rules! cvt_num {

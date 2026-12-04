@@ -12,3 +12,4 @@ lexer: |
     %%
      ignore completely the contents of any line that starts with initial whitespace as verbatim code
     a 'A'
+    [\t\n ]+ ;
