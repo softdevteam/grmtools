@@ -73,7 +73,13 @@ pub enum HeaderErrorKind {
     /// Very similar to DuplicateEntry except that requires two spans.
     /// When a value is specified in the builder and a header there is only one span.
     ConflictingEntry(&'static str),
+    /// The value for the corresponding key was invalid.
     InvalidEntry(&'static str),
+    /// The key itself was invalid for the given reason.
+    InvalidKey {
+        key: String,
+        reason: &'static str,
+    },
     ConversionError(&'static str, String),
 }
 
@@ -87,6 +93,9 @@ impl fmt::Display for HeaderErrorKind {
                 &format!("Unxpected token: '{}', {} ", c, hint)
             }
             HeaderErrorKind::InvalidEntry(s) => &format!("Invalid entry: '{}'", s),
+            HeaderErrorKind::InvalidKey { key, reason } => {
+                &format!("Invalid key '{key}': {reason}")
+            }
             HeaderErrorKind::DuplicateEntry => "Duplicate Entry",
             HeaderErrorKind::ConflictingEntry(s) => &format!("Conflicting Entry: '{}'", s),
             HeaderErrorKind::ConversionError(t, err_str) => {

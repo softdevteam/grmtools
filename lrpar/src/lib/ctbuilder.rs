@@ -531,31 +531,25 @@ where
             .warnings_are_errors(self.warnings_are_errors)
             .visibility(self.visibility.clone())
             .rust_edition(self.rust_edition);
-        let build_env = src_env.build_env(build_args).map_err(|e| match e {
-            ParserSrcEnvError::GrmtoolsSectionParseError(es) => {
-                let mut out = String::new();
-                out.push_str(&format!(
-                    "\n{ERROR}{}\n",
-                    yacc_diag.file_location_msg(" parsing the `%grmtools` section", None)
-                ));
-                for e in es {
-                    out.push_str(&indent("     ", &yacc_diag.format_error(e).to_string()));
-                    out.push('\n');
+        let build_env = src_env.build_env(build_args).map_err(|es| {
+            let mut out = String::new();
+            for e in es {
+                match e {
+                    ParserSrcEnvError::HeaderError(e) => {
+                        out.push_str(&format!(
+                            "\n{ERROR}{}\n",
+                            yacc_diag.file_location_msg(" in the `%grmtools` section", None)
+                        ));
+                        out.push_str(&indent("     ", &yacc_diag.format_error(e).to_string()));
+                        out.push('\n');
+                    }
+                    e => {
+                        out.push_str(&e.to_string());
+                        out.push('\n');
+                    }
                 }
-                Box::<dyn Error>::from(ErrorString(out))
             }
-            ref e @ ParserSrcEnvError::GrmtoolsSectionUnusedKeys(ref errs) => {
-                let mut out = String::new();
-                out.push_str(&format!("{ERROR}{}", yacc_diag.file_location_msg("", None)));
-                for (_, span) in errs {
-                    out.push_str(&indent(
-                        "     ",
-                        &yacc_diag.underline_span_with_text(*span, e.to_string(), '^'),
-                    ));
-                }
-                Box::<dyn Error>::from(ErrorString(out))
-            }
-            e => e.to_string().into(),
+            Box::<dyn Error>::from(ErrorString(out))
         })?;
         // Temporarily we update self.yacckind and self.recoverer from the build_env
         // Until codegen reads these variables from the build_env directly.
