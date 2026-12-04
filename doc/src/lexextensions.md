@@ -31,6 +31,7 @@ other flags should specify their value immediately after the flag name.
 | `lrlex.lexerkind`                   | [LexerKind](lexcompatibility.md#lexerkinds) | &cross;  |
 | `lrlex.posix_escapes`[^†]           | bool      | &cross;  |
 | `lrlex.allow_wholeline_comments`[^‡] | bool      | &cross;  |
+| `lrlex.ignore_verbatim_code`        | bool      | &cross;  |
 | `regex.case_insensitive`            | bool      | &cross;  |
 | `regex.dot_matches_new_line`        | bool      | &cross;  |
 | `regex.multi_line`                  | bool      | &cross;  |
@@ -58,7 +59,8 @@ The following flags can change the behavior to match posix lex more closely.
 ```
 %grmtools {
     !dot_matches_new_line,
-    posix_escapes
+    posix_escapes,
+    ignore_verbatim_code,
 }
 %%
 ...
