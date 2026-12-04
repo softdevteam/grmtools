@@ -3,17 +3,12 @@ grammar: |
     %grmtools{yacckind: Original(NoAction)}
     %start Start
     %%
-    Start: 'ANY' | 'a' | 'NL';
+    Start: 'A';
 
 lexer: |
     %grmtools{
-        !dot_matches_new_line,
-        octal,
         ignore_verbatim_code,
-        size_limit: 1048576
     }
     %%
-     // verbatim code
-    \141 'a'
-    . 'ANY'
-    [\n] 'NL'
+     ignore completely the contents of any line that starts with initial whitespace as verbatim code
+    a 'A'

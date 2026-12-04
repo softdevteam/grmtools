@@ -5,12 +5,10 @@ grammar: |
     }
     %start Start
     %%
-    Start: 'ANY' | 'a' | 'NL';
+    Start: 'A';
 
 lexer: |
-    %grmtools{!dot_matches_new_line, octal, size_limit: 1048576}
+    %grmtools{}
     %%
-     // verbatim code disguised as comment.
-    \141 'a'
-    . 'ANY'
-    [\n] 'NL'
+     treat any line that starts with initial leading whitespace like this, as an error.
+    a 'A'
