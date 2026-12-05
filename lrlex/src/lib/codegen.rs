@@ -255,14 +255,16 @@ where
     {
         let mut errs = Vec::new();
         let (header, _) = self.parse_header()?;
-        self.merge_lex_flags(&mut args.lex_flags, &header).map_err(|es| errs.extend(es)).ok();
+        self.merge_lex_flags(&mut args.lex_flags, &header)
+            .map_err(|es| errs.extend(es))
+            .ok();
         let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
         let lexerkind = match args.lexerkind {
             Some(lexerkind) => Some(lexerkind),
             None => {
                 if let Some(HeaderValue(_, lk_val)) = header.get("lrlex.lexerkind") {
                     LexerKind::try_from(lk_val)
-                        .map_err(|e| errs.push(LexerSrcEnvError::HeaderError(e)))
+                        .map_err(|e| errs.push(e.into()))
                         .ok()
                 } else {
                     Some(LexerKind::LRNonStreamingLexer)
