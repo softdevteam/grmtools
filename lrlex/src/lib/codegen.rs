@@ -279,8 +279,6 @@ where
             LexerKind::LRNonStreamingLexer => {
                 let lexerdef = LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(
                     self.src,
-                    // We later rely on having passed args.lex_flags in `LexerBuildEnv`
-                    // and that the resulting lexerdef.lex_flags() call returns Some(lex_flags)
                     args.lex_flags,
                 )
                 .map_err(|es| errs.extend(es.into_iter().map(LexerSrcEnvError::LexBuildError)))
@@ -332,9 +330,7 @@ where
     }
 
     pub(crate) fn lex_flags(&self) -> &LexFlags {
-        self.lexerdef
-            .lex_flags()
-            .expect("Should be have set `LexFlags` during `LexerSrcEnv::build_env()`")
+        self.lexerdef.lex_flags()
     }
 
     pub(crate) fn code_generator(
