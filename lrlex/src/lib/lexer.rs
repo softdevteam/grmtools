@@ -611,8 +611,8 @@ where
 
     /// Returns the final `LexFlags` used for this lex source
     /// after all forced and default flags have been resolved.
-    pub(crate) fn lex_flags(&self) -> Option<&LexFlags> {
-        Some(&self.lex_flags)
+    pub(crate) fn lex_flags(&self) -> &LexFlags {
+        &self.lex_flags
     }
 }
 
