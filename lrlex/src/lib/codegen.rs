@@ -98,7 +98,6 @@ where
 {
     mod_name: String,
     lexerkind: LexerKind,
-    lex_flags: LexFlags,
     visibility: Visibility,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
 }
@@ -276,26 +275,26 @@ where
         }
         let mod_name = mod_name.expect("unreachable");
         let lexerkind = lexerkind.expect("unreachable");
-        let (lex_flags, lexerdef) =
-            match lexerkind {
-                LexerKind::LRNonStreamingLexer => {
-                    let lexerdef = LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(
-                        self.src, args.lex_flags,
-                    )
-                    .map_err(|es| errs.extend(es.into_iter().map(LexerSrcEnvError::LexBuildError)))
-                    .ok();
-                    if !errs.is_empty() {
-                        return Err(errs);
-                    }
-                    let lexerdef = lexerdef.expect("unreachable");
-                    (lexerdef.lex_flags().cloned().unwrap(), lexerdef)
+        let lexerdef = match lexerkind {
+            LexerKind::LRNonStreamingLexer => {
+                let lexerdef = LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(
+                    self.src,
+                    // We later rely on having passed args.lex_flags in `LexerBuildEnv`
+                    // and that the resulting lexerdef.lex_flags() call returns Some(lex_flags)
+                    args.lex_flags,
+                )
+                .map_err(|es| errs.extend(es.into_iter().map(LexerSrcEnvError::LexBuildError)))
+                .ok();
+                if !errs.is_empty() {
+                    return Err(errs);
                 }
-            };
+                lexerdef.expect("unreachable")
+            }
+        };
         Ok(LexerBuildEnv {
             mod_name,
             lexerkind,
             visibility: args.visibility,
-            lex_flags,
             lexerdef,
         })
     }
@@ -333,7 +332,9 @@ where
     }
 
     pub(crate) fn lex_flags(&self) -> &LexFlags {
-        &self.lex_flags
+        self.lexerdef
+            .lex_flags()
+            .expect("Should be have set `LexFlags` during `LexerSrcEnv::build_env()`")
     }
 
     pub(crate) fn code_generator(
