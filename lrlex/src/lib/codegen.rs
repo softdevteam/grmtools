@@ -276,12 +276,11 @@ where
         }
         let mod_name = mod_name.expect("unreachable");
         let lexerkind = lexerkind.expect("unreachable");
-        let lex_flags = args.lex_flags;
-        let (lexerdef, lex_flags): (LRNonStreamingLexerDef<LexerTypesT>, LexFlags) =
+        let (lex_flags, lexerdef) =
             match lexerkind {
                 LexerKind::LRNonStreamingLexer => {
                     let lexerdef = LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(
-                        self.src, lex_flags,
+                        self.src, args.lex_flags,
                     )
                     .map_err(|es| errs.extend(es.into_iter().map(LexerSrcEnvError::LexBuildError)))
                     .ok();
@@ -289,8 +288,7 @@ where
                         return Err(errs);
                     }
                     let lexerdef = lexerdef.expect("unreachable");
-                    let lex_flags = lexerdef.lex_flags().cloned();
-                    (lexerdef, lex_flags.unwrap())
+                    (lexerdef.lex_flags().cloned().unwrap(), lexerdef)
                 }
             };
         Ok(LexerBuildEnv {
