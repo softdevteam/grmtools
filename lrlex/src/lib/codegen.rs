@@ -22,35 +22,23 @@ static RE_TOKEN_ID: LazyLock<Regex> =
 
 #[non_exhaustive]
 pub(crate) enum LexerSrcEnvError {
-    GrmtoolsSectionError(Vec<HeaderError>),
-    GrmtoolsSectionLookupError(HeaderError),
+    HeaderError(HeaderError),
     MissingModName,
-    LexBuildErrors(Vec<LexBuildError>),
-}
-
-impl From<Vec<HeaderError>> for LexerSrcEnvError {
-    fn from(it: Vec<HeaderError>) -> Self {
-        LexerSrcEnvError::GrmtoolsSectionError(it)
-    }
+    LexBuildError(LexBuildError),
 }
 
 impl From<HeaderError> for LexerSrcEnvError {
     fn from(it: HeaderError) -> Self {
-        LexerSrcEnvError::GrmtoolsSectionLookupError(it)
+        LexerSrcEnvError::HeaderError(it)
     }
 }
 
 impl fmt::Display for LexerSrcEnvError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&match self {
-            Self::GrmtoolsSectionError(errs) => errs
-                .iter()
-                .map(|e| e.to_string())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            Self::GrmtoolsSectionLookupError(e) => e.to_string(),
+            Self::HeaderError(e) => e.to_string(),
             Self::MissingModName => "Code generator requires a mod name".to_string(),
-            Self::LexBuildErrors(_) => "Lex build error".to_string(),
+            Self::LexBuildError(e) => e.to_string(),
         })
     }
 }
@@ -110,7 +98,6 @@ where
 {
     mod_name: String,
     lexerkind: LexerKind,
-    lex_flags: LexFlags,
     visibility: Visibility,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
 }
@@ -167,30 +154,41 @@ where
         }
     }
 
-    fn parse_header(&self) -> Result<(Header, usize), Vec<HeaderError>> {
-        GrmtoolsSectionParser::new(self.src, false).parse()
+    fn parse_header(&self) -> Result<(Header, usize), Vec<LexerSrcEnvError>> {
+        GrmtoolsSectionParser::new(self.src, false)
+            .parse()
+            .map_err(|es| {
+                es.into_iter()
+                    .map(LexerSrcEnvError::HeaderError)
+                    .collect::<Vec<_>>()
+            })
     }
 
     fn merge_lex_flags(
         &self,
         lex_flags: &mut LexFlags,
         header: &Header,
-    ) -> Result<(), LexerSrcEnvError> {
+    ) -> Result<(), Vec<LexerSrcEnvError>> {
         macro_rules! cvt_bool {
             ($key:literal,$field:ident,$errs:ident) => {
                 if let Some(header_value) = header.get($key) {
                     if lex_flags.$field.is_some() {
-                        $errs.push(HeaderError {
-                            kind: HeaderErrorKind::ConflictingEntry("Already specified by builder"),
-                            locations: vec![header_value.0],
-                        });
+                        $errs.push(
+                            HeaderError {
+                                kind: HeaderErrorKind::ConflictingEntry(
+                                    "Already specified by builder",
+                                ),
+                                locations: vec![header_value.0],
+                            }
+                            .into(),
+                        );
                     } else {
                         match header_value.try_into() {
                             Ok(flag) => {
                                 lex_flags.$field = Some(flag);
                             }
                             Err(e) => {
-                                $errs.push(e);
+                                $errs.push(e.into());
                             }
                         }
                     }
@@ -202,10 +200,15 @@ where
             ($key:literal,$field:ident,$typ:ty,$errs:ident) => {
                 if let Some(header_value) = header.get($key) {
                     if lex_flags.$field.is_some() {
-                        $errs.push(HeaderError {
-                            kind: HeaderErrorKind::ConflictingEntry("Already specified by builder"),
-                            locations: vec![header_value.0],
-                        });
+                        $errs.push(
+                            HeaderError {
+                                kind: HeaderErrorKind::ConflictingEntry(
+                                    "Already specified by builder",
+                                ),
+                                locations: vec![header_value.0],
+                            }
+                            .into(),
+                        );
                     } else {
                         let val: Result<$typ, HeaderError> = header_value.try_into();
                         match val {
@@ -213,7 +216,7 @@ where
                                 lex_flags.$field = Some(num);
                             }
                             Err(e) => {
-                                $errs.push(e);
+                                $errs.push(e.into());
                             }
                         }
                     }
@@ -237,52 +240,59 @@ where
         cvt_num!("regex.size_limit", size_limit, usize, errs);
         cvt_num!("regex.dfa_size_limit", dfa_size_limit, usize, errs);
         cvt_num!("regex.nest_limit", nest_limit, u32, errs);
-        if errs.is_empty() {
-            Ok(())
-        } else {
-            Err(LexerSrcEnvError::GrmtoolsSectionError(errs))
-        }
+        if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
     pub(crate) fn build_env(
         self,
         mut args: LexerBuildEnvArgs,
-    ) -> Result<LexerBuildEnv<LexerTypesT>, LexerSrcEnvError>
+    ) -> Result<LexerBuildEnv<LexerTypesT>, Vec<LexerSrcEnvError>>
     where
         LexerTypesT: LexerTypes,
         usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
         LexerTypesT::StorageT: TryFrom<usize>,
     {
+        let mut errs = Vec::new();
         let (header, _) = self.parse_header()?;
-        self.merge_lex_flags(&mut args.lex_flags, &header)?;
-        let mod_name = self.resolve_mod_name(&args)?;
+        self.merge_lex_flags(&mut args.lex_flags, &header)
+            .map_err(|es| errs.extend(es))
+            .ok();
+        let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
         let lexerkind = match args.lexerkind {
-            Some(lexerkind) => lexerkind,
+            Some(lexerkind) => Some(lexerkind),
             None => {
                 if let Some(HeaderValue(_, lk_val)) = header.get("lrlex.lexerkind") {
-                    LexerKind::try_from(lk_val)?
+                    LexerKind::try_from(lk_val)
+                        .map_err(|e| errs.push(e.into()))
+                        .ok()
                 } else {
-                    LexerKind::LRNonStreamingLexer
+                    Some(LexerKind::LRNonStreamingLexer)
                 }
             }
         };
-        let lex_flags = args.lex_flags;
-        let (lexerdef, lex_flags): (LRNonStreamingLexerDef<LexerTypesT>, LexFlags) = match lexerkind
-        {
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        let mod_name = mod_name.unwrap();
+        let lexerkind = lexerkind.unwrap();
+        let lexerdef = match lexerkind {
             LexerKind::LRNonStreamingLexer => {
-                let lexerdef =
-                    LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(self.src, lex_flags)
-                        .map_err(LexerSrcEnvError::LexBuildErrors)?;
-
-                let lex_flags = lexerdef.lex_flags().cloned();
-                (lexerdef, lex_flags.unwrap())
+                let lexerdef = LRNonStreamingLexerDef::<LexerTypesT>::new_with_options(
+                    self.src,
+                    args.lex_flags,
+                )
+                .map_err(|es| errs.extend(es.into_iter().map(LexerSrcEnvError::LexBuildError)))
+                .ok();
+                if !errs.is_empty() {
+                    return Err(errs);
+                }
+                lexerdef.unwrap()
             }
         };
         Ok(LexerBuildEnv {
             mod_name,
             lexerkind,
             visibility: args.visibility,
-            lex_flags,
             lexerdef,
         })
     }
@@ -320,7 +330,7 @@ where
     }
 
     pub(crate) fn lex_flags(&self) -> &LexFlags {
-        &self.lex_flags
+        self.lexerdef.lex_flags()
     }
 
     pub(crate) fn code_generator(

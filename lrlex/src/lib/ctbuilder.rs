@@ -409,32 +409,34 @@ where
             .lex_flags(self.lex_flags);
         let mut build_env = LexerSrcEnv::<LexerTypesT>::new(&lex_src, Some(lexerp))
             .build_env(args)
-            .map_err(|e| match e {
-                LexerSrcEnvError::GrmtoolsSectionError(es) => {
-                    let mut out = String::new();
-                    out.push_str(&format!(
-                        "\n{ERROR}{}\n",
-                        lex_diag.file_location_msg(" parsing the `%grmtools` section", None)
-                    ));
-                    for e in es {
-                        out.push_str(&indent("     ", &lex_diag.format_error(e).to_string()));
-                        out.push('\n');
+            .map_err(|es| {
+                let mut out = String::new();
+                for e in es {
+                    match e {
+                        LexerSrcEnvError::HeaderError(e) => {
+                            out.push_str(&format!(
+                                "\n{ERROR}{}\n",
+                                lex_diag
+                                    .file_location_msg(" parsing the `%grmtools` section", None)
+                            ));
+                            out.push_str(&indent("     ", &lex_diag.format_error(e).to_string()));
+                            out.push('\n');
+                        }
+                        LexerSrcEnvError::LexBuildError(e) => {
+                            out.push_str(&format!(
+                                "\n{ERROR}{}\n",
+                                lex_diag.file_location_msg(" building the lexer", None)
+                            ));
+                            out.push_str(&indent("     ", &lex_diag.format_error(e).to_string()));
+                            out.push('\n');
+                        }
+                        e => {
+                            out.push_str(&e.to_string());
+                            out.push('\n');
+                        }
                     }
-                    ErrorString(out)
                 }
-                LexerSrcEnvError::LexBuildErrors(errs) => {
-                    let mut out = String::new();
-                    out.push_str(&format!(
-                        "\n{ERROR}{}\n",
-                        lex_diag.file_location_msg(" building the lexer", None)
-                    ));
-                    for e in errs {
-                        out.push_str(&indent("     ", &lex_diag.format_error(e).to_string()));
-                        out.push('\n');
-                    }
-                    ErrorString(out)
-                }
-                e => ErrorString(e.to_string()),
+                ErrorString(out)
             })?;
 
         #[cfg(test)]
