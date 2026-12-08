@@ -371,7 +371,7 @@ where
         self.rule_ids_map.as_ref()
     }
 
-    pub(crate) fn gen_mod_name(
+    fn gen_mod_name(
         &self,
         build_env: &LexerBuildEnv<LexerTypesT>,
     ) -> Result<Ident, LexerCodegenError> {
@@ -383,7 +383,7 @@ where
         })
     }
 
-    pub(crate) fn gen_lex_flags_decl(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
+    fn gen_lex_flags_decl(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
         let LexFlags {
             allow_wholeline_comments,
             dot_matches_new_line,
@@ -433,7 +433,7 @@ where
         }
     }
 
-    pub(crate) fn gen_rules_val(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
+    fn gen_rules_val(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
         let rules = build_env.lexerdef.iter_rules().map(|r| {
             let tok_id = QuoteOption(r.tok_id);
             let n = QuoteOption(r.name().map(QuoteToString));
@@ -456,17 +456,14 @@ where
         }
     }
 
-    pub(crate) fn gen_start_states_val(
-        &self,
-        build_env: &LexerBuildEnv<LexerTypesT>,
-    ) -> TokenStream {
+    fn gen_start_states_val(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
         let start_states = build_env.lexerdef.iter_start_states();
         quote! {
             let start_states: Vec<StartState> = vec![#(#start_states),*];
         }
     }
 
-    pub(crate) fn gen_lexerdef_ty(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
+    fn gen_lexerdef_ty(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
         match build_env.lexerkind() {
             LexerKind::LRNonStreamingLexer => {
                 quote!(::lrlex::LRNonStreamingLexerDef)
@@ -474,17 +471,14 @@ where
         }
     }
 
-    pub(crate) fn gen_instantiate_lexerdef(
-        &self,
-        build_env: &LexerBuildEnv<LexerTypesT>,
-    ) -> TokenStream {
+    fn gen_instantiate_lexerdef(&self, build_env: &LexerBuildEnv<LexerTypesT>) -> TokenStream {
         let lexerdef_ty = self.gen_lexerdef_ty(build_env);
         quote! {
             #lexerdef_ty::from_rules(start_states, rules)
         }
     }
 
-    pub(crate) fn gen_token_consts(&self) -> TokenStream {
+    fn gen_token_consts(&self) -> TokenStream {
         let mut token_consts = TokenStream::new();
         if let Some(rim) = self.rule_ids_map() {
             let mut rim_sorted = Vec::from_iter(rim.iter());
@@ -506,7 +500,7 @@ where
         token_consts
     }
 
-    pub(crate) fn generate_lex_module(
+    fn generate_lex_module(
         &self,
         build_env: &LexerBuildEnv<LexerTypesT>,
     ) -> Result<TokenStream, LexerCodegenError> {
