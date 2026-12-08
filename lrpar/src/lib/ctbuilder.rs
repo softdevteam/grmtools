@@ -16,8 +16,8 @@ use std::{
 use crate::{
     LexerTypes, RTParserBuilder, RecoveryKind,
     codegen::{
-        ParserBuildEnv, ParserBuildEnvArgs, ParserBuildEnvError, ParserCodegen, ParserSrcEnv,
-        ParserSrcEnvError,
+        ParserBuildEnv, ParserBuildEnvArgs, ParserBuildEnvError, ParserCodegen,
+        ParserCodegenBundle, ParserSrcEnv, ParserSrcEnvError,
     },
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
 };
@@ -629,7 +629,7 @@ where
             && let Ok(outc) = read_to_string(outp)
         {
             if outc.contains(&cache) {
-                let (grm, _, _) = code_gen.finish();
+                let ParserCodegenBundle { grm, .. } = code_gen.finish();
 
                 return Ok(CTParser {
                     regenerated: false,
@@ -676,7 +676,7 @@ where
                         stable,
                     );
                     #[cfg(test)]
-                    let (_, _, stable) = code_gen.finish();
+                    let ParserCodegenBundle { stable, .. } = code_gen.finish();
                     return Err(Box::new(CTConflictsError {
                         conflicts_diagnostic,
                         phantom: PhantomData,
@@ -708,7 +708,12 @@ where
             &format!("/* CACHE INFORMATION {} */\n", cache),
             &build_env,
         )?;
-        let (grm, sgraph, stable) = code_gen.finish();
+        let ParserCodegenBundle {
+            grm,
+            sgraph,
+            stable,
+            ..
+        } = code_gen.finish();
         let conflicts = if stable.conflicts().is_some() {
             Some((sgraph, stable))
         } else {

@@ -12,7 +12,10 @@ use lrlex::{
 };
 use lrpar::{
     Lexeme, LexerTypes,
-    codegen::{ParserBuildEnvArgs, ParserBuildEnvError, ParserSrcEnv, ParserSrcEnvError},
+    codegen::{
+        ParserBuildEnvArgs, ParserBuildEnvBundle, ParserBuildEnvError, ParserCodegenBundle,
+        ParserSrcEnv, ParserSrcEnvError,
+    },
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
     parser::{RTParserBuilder, RecoveryKind},
 };
@@ -291,14 +294,23 @@ fn main() {
         process::exit(1);
     }
     let codegen = codegen.unwrap();
-    let ast_validation = yacc_build_env.ast_with_validity_info();
     if !warnings.is_empty() {
         eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
         for w in warnings {
             eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
         }
     }
-    let (grm, sgraph, stable) = codegen.finish();
+    let recoverykind = yacc_build_env.recoverer();
+    let ParserCodegenBundle {
+        grm,
+        sgraph,
+        stable,
+        ..
+    } = codegen.finish();
+    let ParserBuildEnvBundle {
+        ast_with_validity_info,
+        ..
+    } = yacc_build_env.finish();
     if dump_state_graph {
         println!("Stategraph:\n{}\n", sgraph.pp_core_states(&grm));
     }
@@ -327,7 +339,7 @@ fn main() {
             "{}",
             yacc_diag.format_conflicts::<DefaultLexerTypes<u32>>(
                 &grm,
-                ast_validation.ast(),
+                ast_with_validity_info.ast(),
                 c,
                 &sgraph,
                 &stable,
@@ -394,12 +406,12 @@ fn main() {
     let LexerCodegenBundle { .. } = lex_codegen.finish();
     let LexerBuildEnvBundle { lexerdef, .. } = lex_build_env.finish();
     let parser_build_ctxt = ParserBuildCtxt {
-        ast_validation,
+        ast_with_validity_info,
         lexerdef,
         grm,
         stable,
         yacc_y_path,
-        recoverykind: yacc_build_env.recoverer(),
+        recoverykind,
     };
 
     if matches.free.len() == 3 {
@@ -423,12 +435,12 @@ fn main() {
     }
 }
 
-struct ParserBuildCtxt<'a, LexerTypesT>
+struct ParserBuildCtxt<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: AsPrimitive<LexerTypesT::StorageT>,
 {
-    ast_validation: &'a ASTWithValidityInfo,
+    ast_with_validity_info: ASTWithValidityInfo,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
     grm: YaccGrammar<LexerTypesT::StorageT>,
     yacc_y_path: PathBuf,
@@ -492,7 +504,7 @@ impl fmt::Display for NimbleparseError {
     }
 }
 
-impl<LexerTypesT> ParserBuildCtxt<'_, LexerTypesT>
+impl<LexerTypesT> ParserBuildCtxt<LexerTypesT>
 where
     LexerTypesT: LexerTypes<LexErrorT = LRLexError>,
     usize: AsPrimitive<LexerTypesT::StorageT>,
@@ -531,7 +543,7 @@ where
             );
         } else {
             // If given no input paths, try to find some with `test_files` in the header.
-            match self.ast_validation.header_value_get(
+            match self.ast_with_validity_info.header_value_get(
                 "lrpar.test_files",
                 // To enable this unstable api from an external crate see the `_unstable_api feature`,
                 cfgrammar::unstable_api::UnstableApi,
