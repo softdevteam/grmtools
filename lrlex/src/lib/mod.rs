@@ -14,7 +14,8 @@
 
 use std::{error::Error, fmt};
 
-mod codegen;
+#[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
+pub mod codegen;
 mod ctbuilder;
 #[doc(hidden)]
 pub mod defaults;
