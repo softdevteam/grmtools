@@ -1,0 +1,15 @@
+name: ignore verbatim code in lrlex
+grammar: |
+    %grmtools{yacckind: Original(NoAction)}
+    %start Start
+    %%
+    Start: 'A';
+
+lexer: |
+    %grmtools{
+        ignore_verbatim_code,
+    }
+    %%
+     ignore completely the contents of any line that starts with initial whitespace as verbatim code
+    a 'A'
+    [\t\n ]+ ;

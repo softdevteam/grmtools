@@ -223,8 +223,12 @@ pub static KEY_CRATE_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLo
     let mut map = HashMap::new();
     let cfgrammar = ["yacckind"];
     let lrpar = ["recoverer", "test_files", "serialisation_format"];
-
-    let lrlex = ["lexerkind", "allow_wholeline_comments", "posix_escapes"];
+    let lrlex = [
+        "lexerkind",
+        "allow_wholeline_comments",
+        "posix_escapes",
+        "ignore_verbatim_code",
+    ];
     let regex = [
         "case_insensitive",
         "dot_matches_new_line",
