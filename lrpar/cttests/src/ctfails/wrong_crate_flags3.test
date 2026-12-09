@@ -1,0 +1,12 @@
+name: lrpar flag in lrlex
+grammar: |
+    %grmtools{yacckind: Original(NoAction)}
+    %start Start
+    %%
+    Start: 'ANY' | 'NL';
+
+lexer: |
+    %grmtools{yacckind: Original(NoAction)}
+    %%
+    . 'ANY'
+    [\n] 'NL'

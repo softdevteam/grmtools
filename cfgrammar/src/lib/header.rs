@@ -275,6 +275,7 @@ pub static LRLEX_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrlex.lexerkind",
         "lrlex.allow_wholeline_comments",
         "lrlex.posix_escapes",
+        "lrlex.ignore_verbatim_code",
     ])
 });
 
