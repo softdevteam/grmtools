@@ -366,51 +366,10 @@ where
         in_laidx: usize,
         cnds: Vec<PathFNode<StorageT>>,
     ) -> Option<Vec<Vec<Vec<ParseRepair<LexerTypesT::LexemeT, StorageT>>>>> {
-        fn traverse<StorageT: PrimInt>(
-            finish_by: Instant,
-            rm: &Cactus<RepairMerge<StorageT>>,
-        ) -> Option<Vec<Vec<Repair<StorageT>>>> {
-            if Instant::now() >= finish_by {
-                return None;
-            }
-            let mut out = Vec::new();
-            match *rm.val().unwrap() {
-                RepairMerge::Repair(r) => {
-                    let parents = traverse(finish_by, &rm.parent().unwrap())?;
-                    if parents.is_empty() {
-                        out.push(vec![r]);
-                    } else {
-                        for mut pc in parents {
-                            pc.push(r);
-                            out.push(pc);
-                        }
-                    }
-                }
-                RepairMerge::Merge(r, ref vc) => {
-                    let parents = traverse(finish_by, &rm.parent().unwrap())?;
-                    if parents.is_empty() {
-                        out.push(vec![r]);
-                    } else {
-                        for mut pc in parents {
-                            pc.push(r);
-                            out.push(pc);
-                        }
-                    }
-                    for c in vc.vals() {
-                        for pc in traverse(finish_by, c)? {
-                            out.push(pc);
-                        }
-                    }
-                }
-                RepairMerge::Terminator => (),
-            }
-            Some(out)
-        }
-
         let mut all_rprs = Vec::with_capacity(cnds.len());
         for cnd in cnds {
             all_rprs.push(
-                traverse(finish_by, &cnd.repairs)?
+                traverse_repairs(finish_by, &cnd.repairs)?
                     .into_iter()
                     .map(|x| self.repair_to_parse_repair(in_laidx, &x))
                     .collect::<Vec<_>>(),
@@ -596,6 +555,40 @@ where
         .collect::<Vec<_>>();
 
     cnds.into_iter().flat_map(|(_, _, x)| x).collect::<Vec<_>>()
+}
+
+/// Return all the repair sequences that end at `rm`, or `None` if `finish_by` is reached first.
+fn traverse_repairs<StorageT: PrimInt>(
+    finish_by: Instant,
+    rm: &Cactus<RepairMerge<StorageT>>,
+) -> Option<Vec<Vec<Repair<StorageT>>>> {
+    // Each entry in `todo` is a node to walk back to the root from and the (reversed) repairs
+    // which follow it. Walking iteratively, rather than recursively, means that long repair
+    // sequences can't overflow the stack.
+    let mut out = Vec::new();
+    let mut todo = vec![(rm.clone(), Vec::new())];
+    while let Some((mut rm, mut rprs)) = todo.pop() {
+        loop {
+            if Instant::now() >= finish_by {
+                return None;
+            }
+            match *rm.val().unwrap() {
+                RepairMerge::Repair(r) => rprs.push(r),
+                RepairMerge::Merge(r, ref vc) => {
+                    let i = todo.len();
+                    todo.extend(vc.vals().map(|c| (c.clone(), rprs.clone())));
+                    // Keep the order the merged sequences were found in.
+                    todo[i..].reverse();
+                    rprs.push(r);
+                }
+                RepairMerge::Terminator => break,
+            }
+            rm = rm.parent().unwrap();
+        }
+        rprs.reverse();
+        out.push(rprs);
+    }
+    Some(out)
 }
 
 /// Do `repairs` end with enough Shift repairs to be considered a success node?
