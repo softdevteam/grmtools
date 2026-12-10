@@ -1,4 +1,7 @@
-use cfgrammar::header::{GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue};
+use cfgrammar::header::{
+    GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, LRLEX_KEYS,
+    REGEX_KEYS,
+};
 use lrpar::LexerTypes;
 
 use crate::{
@@ -290,12 +293,88 @@ where
                 lexerdef.unwrap()
             }
         };
+
+        self.check_unused_grmtools_header_values(&lexerdef)
+            .map_err(|es| errs.extend(es))
+            .ok();
+        if !errs.is_empty() {
+            return Err(errs);
+        }
         Ok(LexerBuildEnv {
             mod_name,
             lexerkind,
             visibility: args.visibility,
             lexerdef,
         })
+    }
+
+    /// Checks all the keys staring with grmtools crate prefixes. If any of them are unrecognized returns an error.
+    fn check_unused_grmtools_header_values(
+        &self,
+        lexerdef: &LRNonStreamingLexerDef<LexerTypesT>,
+    ) -> Result<(), Vec<LexerSrcEnvError>>
+    where
+        LexerTypesT::StorageT: TryFrom<usize>,
+    {
+        let mut errs = Vec::new();
+        errs.extend(
+            lexerdef
+                .iter_header_keys_for_prefix("lrlex")
+                .filter(|(key, _)| !LRLEX_KEYS.contains(key))
+                .map(|(s, span)| {
+                    LexerSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "unrecognized key",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
+        errs.extend(
+            lexerdef
+                .iter_header_keys_for_prefix("regex")
+                .filter(|(key, _)| !REGEX_KEYS.contains(key))
+                .map(|(s, span)| {
+                    LexerSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "unrecognized key",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
+        errs.extend(
+            lexerdef
+                .iter_header_keys_for_prefix("lrpar")
+                .map(|(s, span)| {
+                    LexerSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "lrlex does not support keys with the lrpar prefix",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
+        errs.extend(
+            lexerdef
+                .iter_header_keys_for_prefix("cfgrammar")
+                .map(|(s, span)| {
+                    LexerSrcEnvError::HeaderError(HeaderError {
+                        kind: HeaderErrorKind::InvalidKey {
+                            key: s.to_string(),
+                            reason: "lrlex does not support keys with the cfgrammar prefix",
+                        },
+                        locations: vec![span],
+                    })
+                }),
+        );
+        if !errs.is_empty() {
+            return Err(errs);
+        }
+        Ok(())
     }
 }
 

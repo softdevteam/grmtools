@@ -115,7 +115,7 @@ impl ASTWithValidityInfo {
     }
 
     #[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
-    /// Performs a lookup in the grmtools section for an entry with the key `crate_name.key_name` and returns it.
+    /// Performs a lookup in the `%grmtools` header for an entry with the key `crate_name.key_name` and returns it.
     pub fn header_value_get(
         &self,
         key: &str,
@@ -128,8 +128,8 @@ impl ASTWithValidityInfo {
         }
     }
 
-    /// Returns all the keys starting with `{prefix}.` for the `prefix` from the `%grmtools` section.
-    pub fn iter_prefix_keys(&self, prefix: &str) -> impl Iterator<Item = (&str, Span)> {
+    /// Returns all the keys starting with `{prefix}.` for the `prefix` from the `%grmtools` header.
+    pub fn iter_header_keys_for_prefix(&self, prefix: &str) -> impl Iterator<Item = (&str, Span)> {
         let prefix = format!("{prefix}.");
         self.grmtools_section.iter().filter_map(move |(key, val)| {
             let HeaderValue(span, _) = val;
@@ -141,8 +141,8 @@ impl ASTWithValidityInfo {
         })
     }
 
-    /// Returns all of the unique prefixes for all keys in the `%grmtools` section.
-    pub fn iter_prefixes(&self) -> impl Iterator<Item = &str> {
+    /// Returns all of the unique prefixes for all keys in the `%grmtools` header.
+    pub fn iter_header_prefixes(&self) -> impl Iterator<Item = &str> {
         let mut prefixes = HashSet::new();
         for key in self.grmtools_section.keys() {
             if let Some(prefix) = RE_CRATE_DOT.find(key) {
@@ -1118,7 +1118,7 @@ start -> () : "a" { () };
         }
         assert_eq!(
             ast_validity
-                .iter_prefix_keys("test")
+                .iter_header_keys_for_prefix("test")
                 .filter(|(key, _)| !valid_test_keys.contains(*key))
                 .collect::<Vec<_>>(),
             vec![("test.unused", src.find_span("test.unused"))]
@@ -1132,7 +1132,7 @@ start -> () : "a" { () };
         );
         assert!(
             ast_validity
-                .iter_prefix_keys("cfgrammar")
+                .iter_header_keys_for_prefix("cfgrammar")
                 .find(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .is_none()
         );
@@ -1147,12 +1147,12 @@ start -> () : "a" { () };
 
         assert!(
             ast_validity
-                .iter_prefix_keys("lrpar")
+                .iter_header_keys_for_prefix("lrpar")
                 .find(|(key, _)| !LRPAR_KEYS.contains(key))
                 .is_none()
         );
 
-        let found_prefixes: HashSet<&str> = HashSet::from_iter(ast_validity.iter_prefixes());
+        let found_prefixes: HashSet<&str> = HashSet::from_iter(ast_validity.iter_header_prefixes());
         let expected_prefixes: HashSet<&str> = HashSet::from_iter(["test", "cfgrammar", "lrpar"]);
         assert_eq!(found_prefixes, expected_prefixes);
     }
@@ -1182,7 +1182,7 @@ start: "a" { () };
         );
         assert!(
             ast_validity
-                .iter_prefix_keys("cfgrammar")
+                .iter_header_keys_for_prefix("cfgrammar")
                 .find(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .is_none()
         );
@@ -1213,7 +1213,7 @@ start: "a" { () };
         );
         assert!(
             ast_validity
-                .iter_prefix_keys("cfgrammar")
+                .iter_header_keys_for_prefix("cfgrammar")
                 .find(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .is_none()
         );
@@ -1244,7 +1244,7 @@ start: "a" { () };
         );
         assert!(
             ast_validity
-                .iter_prefix_keys("cfgrammar")
+                .iter_header_keys_for_prefix("cfgrammar")
                 .find(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .is_none()
         );

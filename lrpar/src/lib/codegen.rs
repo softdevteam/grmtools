@@ -413,7 +413,7 @@ where
         let mut errs = Vec::new();
         errs.extend(
             ast_with_validity_info
-                .iter_prefix_keys("cfgrammar")
+                .iter_header_keys_for_prefix("cfgrammar")
                 .filter(|(key, _)| !CFGRAMMAR_KEYS.contains(key))
                 .map(|(s, span)| {
                     ParserSrcEnvError::HeaderError(HeaderError {
@@ -427,7 +427,7 @@ where
         );
         errs.extend(
             ast_with_validity_info
-                .iter_prefix_keys("lrpar")
+                .iter_header_keys_for_prefix("lrpar")
                 .filter(|(key, _)| !LRPAR_KEYS.contains(key))
                 .map(|(s, span)| {
                     ParserSrcEnvError::HeaderError(HeaderError {
@@ -441,7 +441,7 @@ where
         );
         errs.extend(
             ast_with_validity_info
-                .iter_prefix_keys("lrlex")
+                .iter_header_keys_for_prefix("lrlex")
                 .map(|(s, span)| {
                     ParserSrcEnvError::HeaderError(HeaderError {
                         kind: HeaderErrorKind::InvalidKey {
@@ -454,7 +454,7 @@ where
         );
         errs.extend(
             ast_with_validity_info
-                .iter_prefix_keys("regex")
+                .iter_header_keys_for_prefix("regex")
                 .map(|(s, span)| {
                     ParserSrcEnvError::HeaderError(HeaderError {
                         kind: HeaderErrorKind::InvalidKey {
@@ -1539,7 +1539,7 @@ mod test {
         build_env.register_prefix("registered").unwrap();
         let found_prefixes = build_env
             .ast_with_validity_info()
-            .iter_prefixes()
+            .iter_header_prefixes()
             .collect::<HashSet<_>>();
         let registered_prefixes = build_env.registered_prefixes().collect::<HashSet<_>>();
         let expected_unregistered: HashSet<&str> = HashSet::from_iter(["unregistered"]);

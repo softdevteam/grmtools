@@ -9,7 +9,10 @@ use std::{
 
 use cfgrammar::{
     NewlineCache, Span,
-    header::{GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, Value},
+    header::{
+        GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, RE_CRATE_DOT,
+        Value,
+    },
 };
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use regex::{Regex, RegexBuilder};
@@ -337,6 +340,7 @@ where
     start_states: Vec<StartState>,
     lex_flags: LexFlags,
     pub(crate) expected_missing_tokens: Vec<String>,
+    header: Option<Header>,
     phantom: PhantomData<LexerTypesT>,
 }
 
@@ -354,6 +358,7 @@ where
             start_states,
             lex_flags: DEFAULT_LEX_FLAGS,
             expected_missing_tokens: vec![],
+            header: None,
             phantom: PhantomData,
         }
     }
@@ -371,6 +376,7 @@ where
                 start_states: p.start_states,
                 lex_flags: flags,
                 expected_missing_tokens: p.expected_missing_tokens,
+                header: Some(header),
                 phantom: PhantomData,
             }
         })
@@ -482,13 +488,14 @@ where
         s: &str,
         lex_flags: LexFlags,
     ) -> LexBuildResult<LRNonStreamingLexerDef<LexerTypesT>> {
-        let (_, pos) = GrmtoolsSectionParser::new(s, false).parse().unwrap();
+        let (header, pos) = GrmtoolsSectionParser::new(s, false).parse().unwrap();
         LexParser::<LexerTypesT>::new_with_lex_flags(s[pos..].to_string(), lex_flags.clone()).map(
             |p| LRNonStreamingLexerDef {
                 rules: p.rules,
                 start_states: p.start_states,
                 lex_flags,
                 expected_missing_tokens: p.expected_missing_tokens,
+                header: Some(header),
                 phantom: PhantomData,
             },
         )
@@ -618,6 +625,53 @@ where
     /// after all forced and default flags have been resolved.
     pub(crate) fn lex_flags(&self) -> &LexFlags {
         &self.lex_flags
+    }
+
+    #[cfg_attr(not(feature = "_unstable_api"), doc(hidden))]
+    /// Performs a lookup in the `%grmtools`` header for an entry with the key `crate_name.key_name` and returns it.
+    pub fn header_value_get(
+        &self,
+        key: &str,
+        _: crate::unstable_api::UnstableApi,
+    ) -> Option<(Span, &Value)> {
+        if let Some(header) = &self.header {
+            if let Some(HeaderValue(span, value)) = header.get(key) {
+                Some((*span, value))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+
+    /// Returns all the keys starting with `{prefix}.` for the `prefix` from the `%grmtools` header.
+    pub fn iter_header_keys_for_prefix(&self, prefix: &str) -> impl Iterator<Item = (&str, Span)> {
+        self.header.as_ref().into_iter().flat_map(move |header| {
+            header.iter().filter_map(move |(key, val)| {
+                let HeaderValue(span, _) = val;
+                key.starts_with(&format!("{prefix}."))
+                    .then_some((key.as_str(), *span))
+            })
+        })
+    }
+
+    /// Returns all of the unique prefixes for all keys in the `%grmtools` header.
+    pub fn iter_header_prefixes(&self) -> impl Iterator<Item = &str> {
+        let mut prefixes = HashSet::new();
+        if let Some(header) = &self.header {
+            for key in header.keys() {
+                if let Some(prefix) = RE_CRATE_DOT.find(key) {
+                    prefixes.insert(
+                        prefix
+                            .as_str()
+                            .strip_suffix('.')
+                            .expect("Regex ends in dot"),
+                    );
+                }
+            }
+        }
+        prefixes.into_iter()
     }
 }
 
