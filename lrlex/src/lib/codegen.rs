@@ -24,7 +24,7 @@ static RE_TOKEN_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-zA-Z_][a-zA-Z_0-9]*$").unwrap());
 
 #[non_exhaustive]
-pub(crate) enum LexerSrcEnvError {
+pub enum LexerSrcEnvError {
     HeaderError(HeaderError),
     MissingModName,
     LexBuildError(LexBuildError),
@@ -46,7 +46,7 @@ impl fmt::Display for LexerSrcEnvError {
     }
 }
 
-pub(crate) struct LexerSrcEnv<'a, LexerTypesT>
+pub struct LexerSrcEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -56,7 +56,7 @@ where
     phantom_storaget: PhantomData<LexerTypesT::StorageT>,
 }
 
-pub(crate) struct LexerBuildEnvArgs {
+pub struct LexerBuildEnvArgs {
     mod_name: Option<String>,
     lexerkind: Option<LexerKind>,
     lex_flags: LexFlags,
@@ -64,7 +64,7 @@ pub(crate) struct LexerBuildEnvArgs {
 }
 
 impl LexerBuildEnvArgs {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             mod_name: None,
             lexerkind: None,
@@ -73,28 +73,28 @@ impl LexerBuildEnvArgs {
         }
     }
 
-    pub(crate) fn mod_name(mut self, mod_name: Option<String>) -> Self {
+    pub fn mod_name(mut self, mod_name: Option<String>) -> Self {
         self.mod_name = mod_name;
         self
     }
 
-    pub(crate) fn lexerkind(mut self, lexerkind: Option<LexerKind>) -> Self {
+    pub fn lexerkind(mut self, lexerkind: Option<LexerKind>) -> Self {
         self.lexerkind = lexerkind;
         self
     }
 
-    pub(crate) fn visibility(mut self, visibility: Visibility) -> Self {
+    pub fn visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
     }
 
-    pub(crate) fn lex_flags(mut self, lex_flags: LexFlags) -> Self {
+    pub fn lex_flags(mut self, lex_flags: LexFlags) -> Self {
         self.lex_flags = lex_flags;
         self
     }
 }
 
-pub(crate) struct LexerBuildEnv<LexerTypesT>
+pub struct LexerBuildEnv<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -105,7 +105,16 @@ where
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
 }
 
-pub(crate) struct LexerCodegen<LexerTypesT>
+#[non_exhaustive]
+pub struct LexerBuildEnvBundle<LexerTypesT>
+where
+    LexerTypesT: LexerTypes,
+    usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
+{
+    pub lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
+}
+
+pub struct LexerCodegen<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
@@ -114,12 +123,25 @@ where
     timestamp: String,
 }
 
+#[non_exhaustive]
+pub struct LexerCodegenBundle<LexerTypesT>
+where
+    LexerTypesT: LexerTypes,
+    usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
+{
+    _phantom_token: PhantomData<LexerTypesT>,
+}
+
 impl<'a, LexerTypesT> LexerSrcEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
-    pub(crate) fn new(src: &'a str, path: Option<&Path>) -> LexerSrcEnv<'a, LexerTypesT> {
+    pub fn new(
+        src: &'a str,
+        path: Option<&Path>,
+        _: crate::unstable_api::UnstableApi,
+    ) -> LexerSrcEnv<'a, LexerTypesT> {
         let fallback_modname = if let Some(lexerp) = path {
             // The user hasn't specified a module name, so we create one automatically: what we
             // do is strip off all the filename extensions (note that it's likely that inp ends
@@ -247,7 +269,7 @@ where
         if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
-    pub(crate) fn build_env(
+    pub fn build_env(
         self,
         mut args: LexerBuildEnvArgs,
     ) -> Result<LexerBuildEnv<LexerTypesT>, Vec<LexerSrcEnvError>>
@@ -379,7 +401,8 @@ where
 }
 
 #[non_exhaustive]
-pub(crate) enum LexerBuildEnvError {}
+#[derive(Debug)]
+pub enum LexerBuildEnvError {}
 
 impl fmt::Display for LexerBuildEnvError {
     fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -393,27 +416,27 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     LexerTypesT::StorageT: TryFrom<usize>,
 {
-    pub(crate) fn lexerkind(&self) -> &LexerKind {
+    pub fn lexerkind(&self) -> &LexerKind {
         &self.lexerkind
     }
 
-    pub(crate) fn mod_name(&self) -> &String {
+    pub fn mod_name(&self) -> &String {
         &self.mod_name
     }
 
-    pub(crate) fn lexerdef(&self) -> &LRNonStreamingLexerDef<LexerTypesT> {
+    pub fn lexerdef(&self) -> &LRNonStreamingLexerDef<LexerTypesT> {
         &self.lexerdef
     }
 
-    pub(crate) fn lexerdef_mut(&mut self) -> &mut LRNonStreamingLexerDef<LexerTypesT> {
+    pub fn lexerdef_mut(&mut self) -> &mut LRNonStreamingLexerDef<LexerTypesT> {
         &mut self.lexerdef
     }
 
-    pub(crate) fn lex_flags(&self) -> &LexFlags {
+    pub fn lex_flags(&self) -> &LexFlags {
         self.lexerdef.lex_flags()
     }
 
-    pub(crate) fn code_generator(
+    pub fn code_generator(
         &self,
         rule_ids_map: Option<HashMap<String, LexerTypesT::StorageT>>,
         timestamp: &str,
@@ -423,10 +446,16 @@ where
             timestamp: timestamp.to_string(),
         })
     }
+
+    pub fn finish(self) -> LexerBuildEnvBundle<LexerTypesT> {
+        LexerBuildEnvBundle {
+            lexerdef: self.lexerdef,
+        }
+    }
 }
 
 #[non_exhaustive]
-pub(crate) enum LexerCodegenError {
+pub enum LexerCodegenError {
     InvalidRustIdentifierModName { mod_name: String, error: syn::Error },
 }
 
@@ -446,7 +475,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     LexerTypesT::StorageT: TryFrom<usize> + ToTokens,
 {
-    pub(crate) fn rule_ids_map(&self) -> Option<&HashMap<String, LexerTypesT::StorageT>> {
+    pub fn rule_ids_map(&self) -> Option<&HashMap<String, LexerTypesT::StorageT>> {
         self.rule_ids_map.as_ref()
     }
 
@@ -608,7 +637,7 @@ where
         })
     }
 
-    pub(crate) fn generate(
+    pub fn generate(
         &self,
         build_env: &LexerBuildEnv<LexerTypesT>,
     ) -> Result<String, LexerCodegenError> {
@@ -626,6 +655,12 @@ where
                 .unwrap_or(unformatted),
         );
         Ok(outs)
+    }
+
+    pub fn finish(self) -> LexerCodegenBundle<LexerTypesT> {
+        LexerCodegenBundle {
+            _phantom_token: PhantomData,
+        }
     }
 }
 

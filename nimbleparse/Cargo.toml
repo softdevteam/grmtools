@@ -17,6 +17,7 @@ cfgrammar = { path="../cfgrammar", version="0.15" }
 lrlex = { path="../lrlex", version="0.15" }
 lrpar = { path="../lrpar", version="0.15" }
 lrtable = { path="../lrtable", version="0.15" }
+time = { version = "0.3", features = ["formatting"] }
 
 getopts.workspace = true
 num-traits.workspace = true

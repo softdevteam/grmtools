@@ -4,10 +4,18 @@ use cfgrammar::{
     yacc::{YaccGrammar, YaccKind, YaccOriginalActionKind, ast::ASTWithValidityInfo},
 };
 use getopts::Options;
-use lrlex::{DefaultLexerTypes, LRLexError, LRNonStreamingLexerDef, LexerDef};
+use lrlex::{
+    DefaultLexerTypes, LRLexError, LRNonStreamingLexerDef, LexerDef,
+    codegen::{
+        LexerBuildEnvArgs, LexerBuildEnvBundle, LexerCodegenBundle, LexerSrcEnv, LexerSrcEnvError,
+    },
+};
 use lrpar::{
     Lexeme, LexerTypes,
-    codegen::{ParserBuildEnvArgs, ParserBuildEnvError, ParserSrcEnv, ParserSrcEnvError},
+    codegen::{
+        ParserBuildEnvArgs, ParserBuildEnvBundle, ParserBuildEnvError, ParserCodegenBundle,
+        ParserSrcEnv, ParserSrcEnvError,
+    },
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
     parser::{RTParserBuilder, RecoveryKind},
 };
@@ -15,6 +23,7 @@ use lrtable::StateTable;
 use num_traits::ToPrimitive as _;
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use std::{
+    collections::HashMap,
     env,
     error::Error,
     fmt,
@@ -24,6 +33,7 @@ use std::{
     path::{Path, PathBuf},
     process,
 };
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 /// A generic parse tree.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,10 +124,15 @@ fn indent(indent: &str, s: &str) -> String {
     format!("{indent}{}\n", s.trim_end_matches('\n')).replace('\n', &format!("\n{}", indent))
 }
 
+#[allow(clippy::type_complexity)]
 pub fn set_rule_ids<LexerTypesT: LexerTypes<StorageT = u32>, LT: LexerDef<LexerTypesT>>(
     lexerdef: &mut LT,
     grm: &YaccGrammar,
-) -> (Option<Vec<Span>>, Option<Vec<Span>>)
+) -> (
+    Option<Vec<Span>>,
+    Option<Vec<Span>>,
+    HashMap<String, LexerTypesT::StorageT>,
+)
 where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
@@ -139,7 +154,11 @@ where
 
     let missing_from_parser =
         missing_from_parser.map(|tokens| tokens.iter().map(|(_, span)| *span).collect::<Vec<_>>());
-    (missing_from_lexer, missing_from_parser)
+    let rule_ids = rule_ids
+        .into_iter()
+        .map(|(key, val)| (key.to_string(), val))
+        .collect::<HashMap<String, LexerTypesT::StorageT>>();
+    (missing_from_lexer, missing_from_parser, rule_ids)
 }
 
 fn main() {
@@ -192,22 +211,37 @@ fn main() {
     let lex_l_path = PathBuf::from(&matches.free[0]);
     let lex_src = read_file(&lex_l_path);
     let lex_diag = SpannedDiagnosticFormatter::new(&lex_src, &lex_l_path);
-    let mut lexerdef = match LRNonStreamingLexerDef::<DefaultLexerTypes<u32>>::from_str(&lex_src) {
-        Ok(ast) => ast,
-        Err(errs) => {
-            eprintln!("{ERROR}{}", lex_diag.file_location_msg("", None));
-            for e in errs {
-                eprintln!("{}", indent("    ", &lex_diag.format_error(e).to_string()));
+    let mut lex_build_env = match LexerSrcEnv::<DefaultLexerTypes<u32>>::new(
+        &lex_src,
+        Some(&lex_l_path),
+        lrlex::unstable_api::UnstableApi,
+    )
+    .build_env(LexerBuildEnvArgs::new())
+    {
+        Ok(build_env) => build_env,
+        Err(es) => {
+            for e in es {
+                match e {
+                    LexerSrcEnvError::HeaderError(e) => {
+                        eprintln!("{}", indent("    ", &lex_diag.format_error(e).to_string()));
+                    }
+                    LexerSrcEnvError::LexBuildError(e) => {
+                        eprintln!("{}", indent("    ", &lex_diag.format_error(e).to_string()));
+                    }
+                    e => {
+                        eprintln!("{}", indent("    ", &e.to_string()));
+                    }
+                }
             }
-            process::exit(1);
+            process::exit(1)
         }
     };
-
+    let lexerdef = lex_build_env.lexerdef_mut();
     let yacc_y_path = PathBuf::from(&matches.free[1]);
     let yacc_src = read_file(&yacc_y_path);
     let yacc_diag = SpannedDiagnosticFormatter::new(&yacc_src, &yacc_y_path);
     // We'll use the codegen process to parse and validate the %grmtools section.
-    let build_env = ParserSrcEnv::<DefaultLexerTypes<u32>>::new(
+    let yacc_build_env = ParserSrcEnv::<DefaultLexerTypes<u32>>::new(
         &yacc_src,
         Some(&yacc_y_path),
         lrpar::unstable_api::UnstableApi,
@@ -215,7 +249,7 @@ fn main() {
     .yacckind(yk_arg)
     .recoverer(rk_arg)
     .build_env(ParserBuildEnvArgs::new(lrpar::unstable_api::UnstableApi));
-    if let Err(es) = &build_env {
+    if let Err(es) = &yacc_build_env {
         for e in es {
             match e {
                 ParserSrcEnvError::HeaderError(e) => {
@@ -233,9 +267,9 @@ fn main() {
         }
         std::process::exit(1);
     }
-    let build_env = build_env.unwrap();
-    let warnings = build_env.warnings();
-    let codegen = build_env.code_generator("");
+    let yacc_build_env = yacc_build_env.unwrap();
+    let warnings = yacc_build_env.warnings();
+    let codegen = yacc_build_env.code_generator("");
     if let Err(e) = &codegen {
         match e {
             ParserBuildEnvError::YaccGrammarErrors(errs) => {
@@ -260,14 +294,23 @@ fn main() {
         process::exit(1);
     }
     let codegen = codegen.unwrap();
-    let ast_validation = build_env.ast_with_validity_info();
     if !warnings.is_empty() {
         eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
         for w in warnings {
             eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
         }
     }
-    let (grm, sgraph, stable) = codegen.finish();
+    let recoverykind = yacc_build_env.recoverer();
+    let ParserCodegenBundle {
+        grm,
+        sgraph,
+        stable,
+        ..
+    } = codegen.finish();
+    let ParserBuildEnvBundle {
+        ast_with_validity_info,
+        ..
+    } = yacc_build_env.finish();
     if dump_state_graph {
         println!("Stategraph:\n{}\n", sgraph.pp_core_states(&grm));
     }
@@ -296,7 +339,7 @@ fn main() {
             "{}",
             yacc_diag.format_conflicts::<DefaultLexerTypes<u32>>(
                 &grm,
-                ast_validation.ast(),
+                ast_with_validity_info.ast(),
                 c,
                 &sgraph,
                 &stable,
@@ -304,7 +347,7 @@ fn main() {
         );
     }
 
-    let (missing_from_lexer, missing_from_parser) = set_rule_ids(&mut lexerdef, &grm);
+    let (missing_from_lexer, missing_from_parser, rule_ids) = set_rule_ids(lexerdef, &grm);
     {
         if !quiet {
             if let Some(token_spans) = missing_from_lexer {
@@ -351,14 +394,24 @@ fn main() {
             }
         }
     }
-
+    let now = OffsetDateTime::now_utc();
+    let timestamp = now.format(&Rfc3339).expect("failed to format timestamp");
+    let lex_codegen = match lex_build_env.code_generator(Some(rule_ids), &timestamp) {
+        Ok(lex_codegen) => lex_codegen,
+        Err(e) => {
+            eprintln!("{}", e);
+            process::exit(1);
+        }
+    };
+    let LexerCodegenBundle { .. } = lex_codegen.finish();
+    let LexerBuildEnvBundle { lexerdef, .. } = lex_build_env.finish();
     let parser_build_ctxt = ParserBuildCtxt {
-        ast_validation,
+        ast_with_validity_info,
         lexerdef,
         grm,
         stable,
         yacc_y_path,
-        recoverykind: build_env.recoverer(),
+        recoverykind,
     };
 
     if matches.free.len() == 3 {
@@ -382,12 +435,12 @@ fn main() {
     }
 }
 
-struct ParserBuildCtxt<'a, LexerTypesT>
+struct ParserBuildCtxt<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
     usize: AsPrimitive<LexerTypesT::StorageT>,
 {
-    ast_validation: &'a ASTWithValidityInfo,
+    ast_with_validity_info: ASTWithValidityInfo,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
     grm: YaccGrammar<LexerTypesT::StorageT>,
     yacc_y_path: PathBuf,
@@ -451,7 +504,7 @@ impl fmt::Display for NimbleparseError {
     }
 }
 
-impl<LexerTypesT> ParserBuildCtxt<'_, LexerTypesT>
+impl<LexerTypesT> ParserBuildCtxt<LexerTypesT>
 where
     LexerTypesT: LexerTypes<LexErrorT = LRLexError>,
     usize: AsPrimitive<LexerTypesT::StorageT>,
@@ -490,7 +543,7 @@ where
             );
         } else {
             // If given no input paths, try to find some with `test_files` in the header.
-            match self.ast_validation.header_value_get(
+            match self.ast_with_validity_info.header_value_get(
                 "lrpar.test_files",
                 // To enable this unstable api from an external crate see the `_unstable_api feature`,
                 cfgrammar::unstable_api::UnstableApi,

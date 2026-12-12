@@ -209,6 +209,12 @@ where
     registered_prefixes: HashSet<String>,
 }
 
+#[non_exhaustive]
+pub struct ParserBuildEnvBundle<LexerTypesT> {
+    pub ast_with_validity_info: ASTWithValidityInfo,
+    _phantom_token: PhantomData<LexerTypesT>,
+}
+
 /// Obtained from a [`ParserBuildEnv`], owns everything needed to generate a rust source representation of a parser.
 pub struct ParserCodegen<LexerTypesT>
 where
@@ -219,6 +225,17 @@ where
     stable: StateTable<LexerTypesT::StorageT>,
     sgraph: StateGraph<LexerTypesT::StorageT>,
     timestamp: String,
+}
+
+#[non_exhaustive]
+pub struct ParserCodegenBundle<LexerTypesT>
+where
+    LexerTypesT: LexerTypes,
+    usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
+{
+    pub grm: YaccGrammar<LexerTypesT::StorageT>,
+    pub stable: StateTable<LexerTypesT::StorageT>,
+    pub sgraph: StateGraph<LexerTypesT::StorageT>,
 }
 
 impl<'a> ParserBuildEnvArgs<'a> {
@@ -636,6 +653,12 @@ where
             timestamp: timestamp.to_string(),
         })
     }
+    pub fn finish(self) -> ParserBuildEnvBundle<LexerTypesT> {
+        ParserBuildEnvBundle {
+            ast_with_validity_info: self.ast_with_validity_info,
+            _phantom_token: PhantomData,
+        }
+    }
 }
 
 impl<LexerTypesT> ParserCodegen<LexerTypesT>
@@ -664,14 +687,12 @@ where
     }
 
     /// Takes ownership of self, and returns the `YaccGrammar` it's state graph and table.
-    pub fn finish(
-        self,
-    ) -> (
-        YaccGrammar<LexerTypesT::StorageT>,
-        StateGraph<LexerTypesT::StorageT>,
-        StateTable<LexerTypesT::StorageT>,
-    ) {
-        (self.grm, self.sgraph, self.stable)
+    pub fn finish(self) -> ParserCodegenBundle<LexerTypesT> {
+        ParserCodegenBundle {
+            grm: self.grm,
+            sgraph: self.sgraph,
+            stable: self.stable,
+        }
     }
 
     /// Generates a rust source `String` representation of the grammar.
