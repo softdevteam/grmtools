@@ -117,6 +117,11 @@ where
         }
         s
     }
+
+    /// Returns true if there are any conflicts.
+    pub fn has_conflicts(&self) -> bool {
+        !(self.reduce_reduce.is_empty() && self.shift_reduce.is_empty())
+    }
 }
 
 /// The various different possible Yacc parser errors.
@@ -159,7 +164,6 @@ pub struct StateTable<StorageT> {
     reduce_states: Vob<u64>,
     prods_len: PIdx<StorageT>,
     tokens_len: TIdx<StorageT>,
-    conflicts: Option<Conflicts<StorageT>>,
     #[cfg(test)]
     final_state: StIdx<StorageT>,
 }
@@ -190,6 +194,12 @@ where
         grm: &YaccGrammar<StorageT>,
         sg: &StateGraph<StorageT>,
     ) -> Result<Self, StateTableError<StorageT>> {
+        StateTable::build_table(grm, sg).map(|(s, _)| s)
+    }
+    pub(crate) fn build_table(
+        grm: &YaccGrammar<StorageT>,
+        sg: &StateGraph<StorageT>,
+    ) -> Result<(Self, Conflicts<StorageT>), StateTableError<StorageT>> {
         let mut state_actions = Vob::<u64>::from_elem_with_storage_type(
             false,
             usize::from(sg.all_states_len())
@@ -372,16 +382,12 @@ where
         let actions_sv = SparseVec::<usize>::from(&actions, 0, usize::from(grm.tokens_len()));
         let gotos_sv = SparseVec::<usize>::from(&gotos, 0, usize::from(grm.rules_len()));
 
-        let conflicts = if !(reduce_reduce.is_empty() && shift_reduce.is_empty()) {
-            Some(Conflicts {
-                reduce_reduce,
-                shift_reduce,
-            })
-        } else {
-            None
+        let conflicts = Conflicts {
+            reduce_reduce,
+            shift_reduce,
         };
 
-        Ok(StateTable {
+        let stable = StateTable {
             actions: actions_sv,
             state_actions,
             gotos: gotos_sv,
@@ -391,10 +397,11 @@ where
             reduce_states,
             prods_len: grm.prods_len(),
             tokens_len: grm.tokens_len(),
-            conflicts,
             #[cfg(test)]
             final_state: final_state.unwrap(),
-        })
+        };
+
+        Ok((stable, conflicts))
     }
 
     fn decode(bits: usize) -> Action<StorageT> {
@@ -502,11 +509,6 @@ where
     /// Return this state table's start state.
     pub fn start_state(&self) -> StIdx<StorageT> {
         self.start_state
-    }
-
-    /// Return a struct containing all conflicts or `None` if there aren't any.
-    pub fn conflicts(&self) -> Option<&Conflicts<StorageT>> {
-        self.conflicts.as_ref()
     }
 }
 
@@ -617,7 +619,7 @@ fn resolve_shift_reduce<StorageT: 'static + Hash + PrimInt + Unsigned>(
 #[cfg(test)]
 mod test {
     use super::{Action, StateTable, StateTableError, StateTableErrorKind};
-    use crate::{StIdx, pager::pager_stategraph};
+    use crate::{StIdx, from_yacc, pager::pager_stategraph};
     use cfgrammar::{
         PIdx, Span, Symbol, TIdx,
         yacc::{
@@ -972,9 +974,7 @@ C : 'a';
           ",
         )
         .unwrap();
-        let sg = pager_stategraph(&grm);
-        let st = StateTable::new(&grm, &sg).unwrap();
-        let conflicts = st.conflicts().unwrap();
+        let conflicts = from_yacc(&grm, crate::Minimiser::Pager).unwrap().conflicts;
         assert_eq!(conflicts.sr_len(), 1);
         assert_eq!(conflicts.rr_len(), 1);
         assert_eq!(
@@ -1009,9 +1009,7 @@ X: '1' ; Y: '2' ;
           ",
         )
         .unwrap();
-        let sg = pager_stategraph(&grm);
-        let st = StateTable::new(&grm, &sg).unwrap();
-        let conflicts = st.conflicts().unwrap();
+        let conflicts = from_yacc(&grm, crate::Minimiser::Pager).unwrap().conflicts;
         assert_eq!(conflicts.sr_len(), 0);
 
         // There is only one reduce/reduce conflict because state 1 has the following item set:

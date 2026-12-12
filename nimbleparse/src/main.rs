@@ -19,7 +19,7 @@ use lrpar::{
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
     parser::{RTParserBuilder, RecoveryKind},
 };
-use lrtable::StateTable;
+use lrtable::{LRTable, StateTable};
 use num_traits::ToPrimitive as _;
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use std::{
@@ -301,12 +301,13 @@ fn main() {
         }
     }
     let recoverykind = yacc_build_env.recoverer();
-    let ParserCodegenBundle {
-        grm,
+    let ParserCodegenBundle { grm, lrtable, .. } = codegen.finish();
+    let LRTable {
         sgraph,
         stable,
+        conflicts,
         ..
-    } = codegen.finish();
+    } = lrtable;
     let ParserBuildEnvBundle {
         ast_with_validity_info,
         ..
@@ -315,7 +316,8 @@ fn main() {
         println!("Stategraph:\n{}\n", sgraph.pp_core_states(&grm));
     }
 
-    if !quiet && let Some(c) = stable.conflicts() {
+    if !quiet && conflicts.has_conflicts() {
+        let c = &conflicts;
         let pp_rr = if let Some(i) = grm.expectrr() {
             i != c.rr_len()
         } else {

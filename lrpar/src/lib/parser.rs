@@ -1076,7 +1076,8 @@ pub(crate) mod test {
             grms,
         )
         .unwrap();
-        let (_, stable) = from_yacc(&grm, Minimiser::Pager).unwrap();
+        let lrtable = from_yacc(&grm, Minimiser::Pager).unwrap();
+
         let rule_ids = grm
             .tokens_map()
             .iter()
@@ -1089,7 +1090,7 @@ pub(crate) mod test {
             .iter()
             .map(|(k, v)| (grm.token_idx(k).unwrap(), v))
             .collect::<HashMap<_, _>>();
-        let (r, errs) = RTParserBuilder::new(&grm, &stable)
+        let (r, errs) = RTParserBuilder::new(&grm, &lrtable.stable)
             .recoverer(rcvry_kind)
             .term_costs(&|tidx| **costs_tidx.get(&tidx).unwrap_or(&&1))
             .parse_generictree(&lexer);
@@ -1342,8 +1343,8 @@ Term : Term '*' Factor | Factor;
 Factor : 'INT';";
         let input_src = "2*3+4";
         let grm = str::parse::<YaccGrammar<u16>>(grammar_src).unwrap();
-        let (_, stable) = lrtable::from_yacc(&grm, lrtable::Minimiser::Pager).unwrap();
-        let rt_parser = RTParserBuilder::new(&grm, &stable);
+        let lrtable = lrtable::from_yacc(&grm, lrtable::Minimiser::Pager).unwrap();
+        let rt_parser = RTParserBuilder::new(&grm, &lrtable.stable);
         let rule_ids = grm
             .tokens_map()
             .iter()

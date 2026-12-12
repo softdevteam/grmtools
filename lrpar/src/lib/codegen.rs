@@ -41,7 +41,9 @@ use cfgrammar::{
     },
 };
 
-use lrtable::{Minimiser, StateGraph, StateTable, StateTableError, from_yacc};
+use lrtable::{
+    LRTable, Minimiser, StateGraph, StateTable, StateTableError, from_yacc, statetable::Conflicts,
+};
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, TokenStreamExt, format_ident, quote};
 use syn::{Generics, parse_quote};
@@ -222,8 +224,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
     grm: YaccGrammar<LexerTypesT::StorageT>,
-    stable: StateTable<LexerTypesT::StorageT>,
-    sgraph: StateGraph<LexerTypesT::StorageT>,
+    lrtable: LRTable<LexerTypesT::StorageT>,
     timestamp: String,
 }
 
@@ -234,8 +235,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
     pub grm: YaccGrammar<LexerTypesT::StorageT>,
-    pub stable: StateTable<LexerTypesT::StorageT>,
-    pub sgraph: StateGraph<LexerTypesT::StorageT>,
+    pub lrtable: LRTable<LexerTypesT::StorageT>,
 }
 
 impl<'a> ParserBuildEnvArgs<'a> {
@@ -645,11 +645,10 @@ where
         let grm = YaccGrammar::<LexerTypesT::StorageT>::new_from_ast_with_validity_info(
             &self.ast_with_validity_info,
         )?;
-        let (sgraph, stable) = from_yacc(&grm, Minimiser::Pager)?;
+        let lrtable = from_yacc(&grm, Minimiser::Pager)?;
         Ok(ParserCodegen {
             grm,
-            stable,
-            sgraph,
+            lrtable,
             timestamp: timestamp.to_string(),
         })
     }
@@ -679,19 +678,22 @@ where
     }
 
     pub(crate) fn stable(&self) -> &StateTable<LexerTypesT::StorageT> {
-        &self.stable
+        &self.lrtable.stable
     }
 
     pub(crate) fn sgraph(&self) -> &StateGraph<LexerTypesT::StorageT> {
-        &self.sgraph
+        &self.lrtable.sgraph
+    }
+
+    pub(crate) fn conflicts(&self) -> &Conflicts<LexerTypesT::StorageT> {
+        &self.lrtable.conflicts
     }
 
     /// Takes ownership of self, and returns the `YaccGrammar` it's state graph and table.
     pub fn finish(self) -> ParserCodegenBundle<LexerTypesT> {
         ParserCodegenBundle {
             grm: self.grm,
-            sgraph: self.sgraph,
-            stable: self.stable,
+            lrtable: self.lrtable,
         }
     }
 
