@@ -10,8 +10,8 @@ use std::{
 use cfgrammar::{
     NewlineCache, Span,
     header::{
-        GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, RE_CRATE_DOT,
-        Value,
+        CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
+        RE_CRATE_DOT, Value,
     },
 };
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
@@ -366,7 +366,7 @@ where
     /// Given a `.l` file in an `&str`, returns a `LrNonStreamingLexerDef`
     /// after merging the `%grmtools` section with the default set of `LexFlags`.
     fn from_str(s: &str) -> LexBuildResult<LRNonStreamingLexerDef<LexerTypesT>> {
-        let (mut header, pos) = GrmtoolsSectionParser::new(s, false)
+        let (mut header, pos) = GrmtoolsSectionParser::new(s, false, CrateHint::LRLex)
             .parse()
             .map_err(|mut errs| errs.drain(..).map(LexBuildError::from).collect::<Vec<_>>())?;
         let flags = LexFlags::try_from(&mut header).map_err(|e| vec![e.into()])?;
@@ -488,7 +488,9 @@ where
         s: &str,
         lex_flags: LexFlags,
     ) -> LexBuildResult<LRNonStreamingLexerDef<LexerTypesT>> {
-        let (header, pos) = GrmtoolsSectionParser::new(s, false).parse().unwrap();
+        let (header, pos) = GrmtoolsSectionParser::new(s, false, CrateHint::LRLex)
+            .parse()
+            .unwrap();
         LexParser::<LexerTypesT>::new_with_lex_flags(s[pos..].to_string(), lex_flags.clone()).map(
             |p| LRNonStreamingLexerDef {
                 rules: p.rules,

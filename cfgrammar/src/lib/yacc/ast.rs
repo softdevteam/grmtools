@@ -15,8 +15,8 @@ use super::{
 use crate::{
     Span,
     header::{
-        GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, RE_CRATE_DOT,
-        Value,
+        CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
+        RE_CRATE_DOT, Value,
     },
     yacc::YaccOriginalActionKind,
 };
@@ -168,7 +168,7 @@ impl FromStr for ASTWithValidityInfo {
     /// Parses the `%grmtools section` expecting it to contain a `yacckind` entry.
     fn from_str(src: &str) -> Result<Self, Vec<YaccGrammarError>> {
         let mut errs = Vec::new();
-        let (header, _) = GrmtoolsSectionParser::new(src, true)
+        let (header, _) = GrmtoolsSectionParser::new(src, true, CrateHint::LRPar)
             .parse()
             .map_err(|mut errs| errs.drain(..).map(|e| e.into()).collect::<Vec<_>>())?;
         if let Some(HeaderValue(_, yk_val)) = header.get("cfgrammar.yacckind") {

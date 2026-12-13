@@ -32,8 +32,8 @@ use crate::{
 use cfgrammar::{
     RIdx, Symbol,
     header::{
-        CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
-        LRPAR_KEYS,
+        CFGRAMMAR_KEYS, CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind,
+        HeaderValue, LRPAR_KEYS,
     },
     yacc::{
         YaccGrammar, YaccGrammarError, YaccGrammarWarning, YaccKind, YaccOriginalActionKind,
@@ -499,7 +499,7 @@ where
         usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     {
         let mut errs = Vec::new();
-        let header = match GrmtoolsSectionParser::new(self.src, false).parse() {
+        let header = match GrmtoolsSectionParser::new(self.src, false, CrateHint::LRPar).parse() {
             Ok((header, _)) => header,
             Err(es) => {
                 for e in es {

@@ -9,7 +9,7 @@ use std::{
     process,
 };
 
-use cfgrammar::header::{GrmtoolsSectionParser, HeaderValue};
+use cfgrammar::header::{CrateHint, GrmtoolsSectionParser, HeaderValue};
 use lrlex::{DefaultLexerTypes, LRNonStreamingLexerDef, LexFlags, LexerDef, LexerKind};
 use lrpar::{
     Lexeme, Lexer,
@@ -82,19 +82,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let lex_l_path = &matches.free[0];
     let lex_src = read_file(lex_l_path);
     let lex_diag = SpannedDiagnosticFormatter::new(&lex_src, Path::new(lex_l_path));
-    let (mut header, _) = match GrmtoolsSectionParser::new(&lex_src, false).parse() {
-        Ok(x) => x,
-        Err(es) => {
-            eprintln!(
-                "\n{ERROR}{}",
-                lex_diag.file_location_msg(" parsing the `%grmtools` section", None)
-            );
-            for e in es {
-                eprintln!("{}", indent("     ", &lex_diag.format_error(e).to_string()));
+    let (mut header, _) =
+        match GrmtoolsSectionParser::new(&lex_src, false, CrateHint::LRLex).parse() {
+            Ok(x) => x,
+            Err(es) => {
+                eprintln!(
+                    "\n{ERROR}{}",
+                    lex_diag.file_location_msg(" parsing the `%grmtools` section", None)
+                );
+                for e in es {
+                    eprintln!("{}", indent("     ", &lex_diag.format_error(e).to_string()));
+                }
+                process::exit(1);
             }
-            process::exit(1);
-        }
-    };
+        };
     let lexerkind = if let Some(HeaderValue(_, lk_val)) = header.get("lrlex.lexerkind") {
         LexerKind::try_from(lk_val)?
     } else {

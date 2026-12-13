@@ -1,6 +1,6 @@
 use cfgrammar::header::{
-    GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue, LRLEX_KEYS,
-    REGEX_KEYS,
+    CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
+    LRLEX_KEYS, REGEX_KEYS,
 };
 use lrpar::LexerTypes;
 
@@ -180,7 +180,7 @@ where
     }
 
     fn parse_header(&self) -> Result<(Header, usize), Vec<LexerSrcEnvError>> {
-        GrmtoolsSectionParser::new(self.src, false)
+        GrmtoolsSectionParser::new(self.src, false, CrateHint::LRLex)
             .parse()
             .map_err(|es| {
                 es.into_iter()
