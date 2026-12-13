@@ -1468,8 +1468,11 @@ pub(crate) fn make_generics(parse_generics: Option<&str>) -> Result<Generics, Co
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::codegen::{ParserBuildEnvArgs, ParserSrcEnv};
     use crate::test_utils::{FindSpan as _, TestLexerTypes};
     use cfgrammar::header::HeaderErrorKind;
+    use std::collections::HashSet;
+
     #[test]
     fn test_unused_header_entry() {
         let src = r#"
@@ -1571,5 +1574,61 @@ mod test {
             .copied()
             .collect::<HashSet<_>>();
         assert_eq!(expected_unregistered, unregistered_prefixes);
+    }
+
+    #[test]
+    fn test_conflict_determinism() {
+        let yacc_src = r#"
+        %grmtools{
+            yacckind: Original(YaccOriginalActionKind::NoAction)
+        }
+        %start A
+        %%
+        A : 'a' 'b' | 'a' 'c' | 'a' 'd' | 'a' 'e' | B 'b' | B 'c' | B 'd' | B 'e';
+        B : 'a' | C | D | E | F | G | H | I | J | K | L | M | N | O | P
+        | Q | R | S | T | U | V | W | X | Y | Z;
+        C : 'a';
+        D : 'a';
+        E : 'a';
+        F : 'a';
+        G : 'a';
+        H : 'a';
+        I : 'a';
+        J : 'a';
+        K : 'a';
+        L : 'a';
+        M : 'a';
+        N : 'a';
+        O : 'a';
+        P : 'a';
+        Q : 'a';
+        R : 'a';
+        S : 'a';
+        T : 'a';
+        U : 'a';
+        V : 'a';
+        W : 'a';
+        X : 'a';
+        Y : 'a';
+        Z : 'a';
+"#;
+        let mut outputs = HashSet::new();
+        for _ in 0..10 {
+            // We want to ensure these have different random seeds, so create multiple code generators
+            // instead of just calling generate() multiple times.
+            let build_env = ParserSrcEnv::<TestLexerTypes>::new(
+                yacc_src,
+                None,
+                crate::unstable_api::UnstableApi,
+            )
+            .build_env(
+                ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi)
+                    .mod_name(Some("determinism_test")),
+            )
+            .unwrap();
+            let codegen = build_env.code_generator("timestmamp").unwrap();
+            outputs.insert(codegen.generate(&build_env).unwrap());
+            assert_eq!(outputs.len(), 1);
+        }
     }
 }
