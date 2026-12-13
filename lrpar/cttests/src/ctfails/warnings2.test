@@ -1,0 +1,15 @@
+name: Test warnings are errors in grmtools header.
+grammar: |
+    %grmtools {
+        yacckind: Original(YaccOriginalActionKind::GenericParseTree),
+        warnings_are_errors,
+    }
+    %start A
+    %token b
+    %%
+    A : 'a';
+    B : 'b';
+lexer: |
+    %%
+    a 'a'
+    b 'b'

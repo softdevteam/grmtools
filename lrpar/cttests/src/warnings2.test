@@ -1,0 +1,16 @@
+name: Test disabling warnings are errors in grmtools header.
+grammar: |
+    %grmtools {
+        yacckind: Original(YaccOriginalActionKind::GenericParseTree),
+        !warnings_are_errors,
+        !show_warnings,
+    }
+    %start A
+    %token b
+    %%
+    A : 'a';
+    B : 'b';
+lexer: |
+    %%
+    a 'a'
+    b 'b'

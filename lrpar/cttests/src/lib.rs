@@ -14,6 +14,9 @@ use lrpar::lrpar_mod;
 #[cfg(test)]
 use lrpar::{Lexeme, Lexer, NonStreamingLexer};
 
+#[cfg(test)]
+use cfgrammar::header::{CrateHint, GrmtoolsSectionParser};
+
 lrlex_mod!("calc_multitypes.l");
 lrpar_mod!("calc_multitypes.y");
 
@@ -355,7 +358,6 @@ fn test_expect() {
 #[cfg(all(not(target_arch = "wasm32"), test))]
 #[test]
 fn test_grmtools_section_files() {
-    use cfgrammar::header::{CrateHint, GrmtoolsSectionParser};
     use glob::glob;
     use std::fs::File;
     use std::io::BufReader;
@@ -406,7 +408,6 @@ fn test_grmtools_section_files() {
 
 #[test]
 fn test_grmtools_section_strings() {
-    use cfgrammar::header::{CrateHint, GrmtoolsSectionParser};
     let srcs = [
         "%grmtools{}",
         "%grmtools{test.x}",

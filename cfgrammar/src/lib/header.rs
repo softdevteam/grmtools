@@ -147,19 +147,28 @@ pub enum Value {
     Namespaced(String, Span),
 }
 
-impl TryInto<bool> for &HeaderValue {
+impl TryFrom<&HeaderValue> for bool {
     type Error = HeaderError;
-    fn try_into(self) -> Result<bool, Self::Error> {
+    fn try_from(val: &HeaderValue) -> Result<bool, Self::Error> {
+        (&val.1).try_into()
+    }
+}
+
+impl TryFrom<&Value> for bool {
+    type Error = HeaderError;
+
+    fn try_from(val: &Value) -> Result<Self, Self::Error> {
         macro_rules! fmt_err {
-            ($found:literal,$span:ident) => {
+            ($found:literal, $span:ident) => {
                 Err(HeaderError {
                     kind: HeaderErrorKind::ConversionError("bool", $found.to_string()),
-                    locations: vec![$span],
+                    locations: vec![*$span],
                 })
             };
         }
-        match self.1 {
-            Value::Bool(flag, _) => Ok(flag),
+
+        match val {
+            Value::Bool(flag, _) => Ok(*flag),
             Value::String(_, span) => fmt_err!("Found string", span),
             Value::Num(_, span) => fmt_err!("Found numeric", span),
             Value::Array(_, span) => fmt_err!("Found array", span),
@@ -167,6 +176,7 @@ impl TryInto<bool> for &HeaderValue {
         }
     }
 }
+
 macro_rules! try_into_numeric {
     ($typ:ty) => {
         impl TryInto<$typ> for &HeaderValue {
@@ -231,7 +241,13 @@ static RE_STRING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^\"(\\.|[^"\\
 pub static LRPAR_PREFIX_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut map: HashMap<&str, &str> = HashMap::new();
     let cfgrammar = ["yacckind"];
-    let lrpar = ["recoverer", "test_files", "serialisation_format"];
+    let lrpar = [
+        "recoverer",
+        "test_files",
+        "serialisation_format",
+        "show_warnings",
+        "warnings_are_errors",
+    ];
 
     for s in cfgrammar {
         map.insert(s, "cfgrammar");
@@ -250,6 +266,8 @@ pub static LRLEX_PREFIX_MAP: LazyLock<HashMap<&'static str, &'static str>> = Laz
         "allow_wholeline_comments",
         "posix_escapes",
         "ignore_verbatim_code",
+        "show_warnings",
+        "warnings_are_errors",
     ];
     let regex = [
         "case_insensitive",
@@ -282,6 +300,8 @@ pub static LRPAR_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrpar.recoverer",
         "lrpar.test_files",
         "lrpar.serialisation_format",
+        "lrpar.show_warnings",
+        "lrpar.warnings_are_errors",
     ])
 });
 
@@ -292,6 +312,8 @@ pub static LRLEX_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrlex.allow_wholeline_comments",
         "lrlex.posix_escapes",
         "lrlex.ignore_verbatim_code",
+        "lrlex.show_warnings",
+        "lrlex.warnings_are_errors",
     ])
 });
 

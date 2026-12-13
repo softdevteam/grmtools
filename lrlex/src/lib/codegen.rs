@@ -61,6 +61,10 @@ pub struct LexerBuildEnvArgs {
     lexerkind: Option<LexerKind>,
     lex_flags: LexFlags,
     visibility: Visibility,
+    warnings_are_errors: Option<bool>,
+    warnings_are_errors_default: bool,
+    show_warnings: Option<bool>,
+    show_warnings_default: bool,
 }
 
 impl LexerBuildEnvArgs {
@@ -70,6 +74,10 @@ impl LexerBuildEnvArgs {
             lexerkind: None,
             lex_flags: DEFAULT_LEX_FLAGS,
             visibility: Visibility::Private,
+            warnings_are_errors: None,
+            warnings_are_errors_default: true,
+            show_warnings: None,
+            show_warnings_default: true,
         }
     }
 
@@ -103,6 +111,18 @@ where
     lexerkind: LexerKind,
     visibility: Visibility,
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
+    /// The value `warnings_are_errors` is resolved to the first available value searched in the following order:
+    ///
+    /// 1. The value of the `LexerBuildEnvArgs` field if it is `Some`.
+    /// 2. A value `warnings_are_errors` contained in a `%grmtools` header if it is present.
+    /// 3. The value of the `LexerBuildEnvArgs` field `warnings_are_errors_default` or true.
+    warnings_are_errors: bool,
+    /// The value `show_warnings` is resolved to the first available value searched in the following order:
+    ///
+    /// 1. The value of the `LexerBuildEnvArgs` field if it is `Some`.
+    /// 2. A value `show_warnings` contained in a `%grmtools` header if it is present.
+    /// 3. The value of the `LexerBuildEnvArgs` field `show_warnings_default` or true.
+    show_warnings: bool,
 }
 
 #[non_exhaustive]
@@ -319,6 +339,33 @@ where
         self.check_unused_grmtools_header_values(&lexerdef)
             .map_err(|es| errs.extend(es))
             .ok();
+
+        let warnings_are_errors = args.warnings_are_errors.unwrap_or_else(|| {
+            if let Some((_, val)) = lexerdef.header_value_get(
+                "lrpar.warnings_are_errors",
+                crate::unstable_api::UnstableApi,
+            ) {
+                bool::try_from(val)
+                    .map_err(|e| errs.push(LexerSrcEnvError::HeaderError(e)))
+                    .ok()
+                    .unwrap_or(args.warnings_are_errors_default)
+            } else {
+                args.warnings_are_errors_default
+            }
+        });
+        let show_warnings = args.show_warnings.unwrap_or_else(|| {
+            if let Some((_, val)) =
+                lexerdef.header_value_get("lrpar.show_warnings", crate::unstable_api::UnstableApi)
+            {
+                bool::try_from(val)
+                    .map_err(|e| errs.push(LexerSrcEnvError::HeaderError(e)))
+                    .ok()
+                    .unwrap_or(args.show_warnings_default)
+            } else {
+                args.show_warnings_default
+            }
+        });
+
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -327,6 +374,8 @@ where
             lexerkind,
             visibility: args.visibility,
             lexerdef,
+            show_warnings,
+            warnings_are_errors,
         })
     }
 
@@ -422,6 +471,14 @@ where
 
     pub fn mod_name(&self) -> &String {
         &self.mod_name
+    }
+
+    pub fn show_warnings(&self) -> bool {
+        self.show_warnings
+    }
+
+    pub fn warnings_are_errors(&self) -> bool {
+        self.warnings_are_errors
     }
 
     pub fn lexerdef(&self) -> &LRNonStreamingLexerDef<LexerTypesT> {

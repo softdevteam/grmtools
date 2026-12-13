@@ -180,8 +180,8 @@ where
     recoverer: Option<RecoveryKind>,
     yacckind: Option<YaccKind>,
     error_on_conflicts: bool,
-    warnings_are_errors: bool,
-    show_warnings: bool,
+    warnings_are_errors: Option<bool>,
+    show_warnings: Option<bool>,
     visibility: Visibility,
     rust_edition: RustEdition,
     inspect_rt: Option<
@@ -257,8 +257,8 @@ where
             recoverer: None,
             yacckind: None,
             error_on_conflicts: true,
-            warnings_are_errors: true,
-            show_warnings: true,
+            warnings_are_errors: None,
+            show_warnings: None,
             visibility: Visibility::Private,
             rust_edition: RustEdition::Rust2021,
             inspect_rt: None,
@@ -391,14 +391,14 @@ where
     /// If set to true, [CTParserBuilder::build] will return an error if the given grammar contains
     /// any warnings. Defaults to `true`.
     pub fn warnings_are_errors(mut self, b: bool) -> Self {
-        self.warnings_are_errors = b;
+        self.warnings_are_errors = Some(b);
         self
     }
 
     /// If set to true, [CTParserBuilder::build] will print warnings to stderr, or via cargo when
     /// running under cargo. Defaults to `true`.
     pub fn show_warnings(mut self, b: bool) -> Self {
-        self.show_warnings = b;
+        self.show_warnings = Some(b);
         self
     }
 
@@ -529,6 +529,7 @@ where
             .show_warnings(self.show_warnings)
             .error_on_conflicts(self.error_on_conflicts)
             .warnings_are_errors(self.warnings_are_errors)
+            .warnings_are_errors_default(true)
             .visibility(self.visibility.clone())
             .rust_edition(self.rust_edition);
         let build_env = src_env.build_env(build_args).map_err(|es| {
@@ -541,6 +542,14 @@ where
                             yacc_diag.file_location_msg(" in the `%grmtools` section", None)
                         ));
                         out.push_str(&indent("     ", &yacc_diag.format_error(e).to_string()));
+                        out.push('\n');
+                    }
+                    ParserSrcEnvError::YaccGrammarWarning(e) => {
+                        out.push_str(&format!(
+                            "\n{ERROR}{}\n",
+                            yacc_diag.file_location_msg(" in the `%grmtools` section", None)
+                        ));
+                        out.push_str(&indent("     ", &yacc_diag.format_warning(e).to_string()));
                         out.push('\n');
                     }
                     e => {
@@ -557,29 +566,16 @@ where
         self.yacckind = Some(build_env.yacc_kind());
 
         let warnings = build_env.warnings();
-        if self.warnings_are_errors && !warnings.is_empty() {
-            let mut out = String::new();
-            out.push_str(&format!(
-                "\n{ERROR}{}\n",
-                yacc_diag.file_location_msg("", None)
-            ));
-            for e in warnings {
-                out.push_str(&format!(
-                    "{}\n",
-                    indent("     ", &yacc_diag.format_warning(e).to_string())
-                ));
-            }
-            return Err(ErrorString(out).into());
-        } else if !warnings.is_empty() {
+        if !warnings.is_empty() {
             for w in warnings {
                 let ws_loc = yacc_diag.file_location_msg("", None);
                 let ws = indent("     ", &yacc_diag.format_warning(w).to_string());
                 // Assume if this variable is set we are running under cargo.
-                if std::env::var("OUT_DIR").is_ok() && self.show_warnings {
+                if std::env::var("OUT_DIR").is_ok() && build_env.show_warnings() {
                     for line in ws_loc.lines().chain(ws.lines()) {
                         println!("cargo:warning={}", line);
                     }
-                } else if self.show_warnings {
+                } else if build_env.show_warnings() {
                     eprintln!("{}", ws_loc);
                     eprintln!("{WARNING} {}", ws);
                 }

@@ -259,6 +259,13 @@ fn main() {
                         indent("    ", &yacc_diag.format_error(e.clone()).to_string())
                     );
                 }
+                ParserSrcEnvError::YaccGrammarWarning(e) => {
+                    eprintln!("{ERROR}{}", yacc_diag.file_location_msg("", None));
+                    eprintln!(
+                        "{}",
+                        indent("    ", &yacc_diag.format_warning(e.clone()).to_string())
+                    );
+                }
                 e => {
                     eprintln!("{}", e);
                 }
@@ -294,7 +301,7 @@ fn main() {
         process::exit(1);
     }
     let codegen = codegen.unwrap();
-    if !warnings.is_empty() {
+    if !warnings.is_empty() && !(quiet || yacc_build_env.show_warnings()) {
         eprintln!("{WARNING}{}", yacc_diag.file_location_msg("", None));
         for w in warnings {
             eprintln!("{}", indent("    ", &yacc_diag.format_warning(w)));
@@ -349,11 +356,17 @@ fn main() {
 
     let (missing_from_lexer, missing_from_parser, rule_ids) = set_rule_ids(lexerdef, &grm);
     {
-        if !quiet {
-            if let Some(token_spans) = missing_from_lexer {
-                let warn_indent = " ".repeat(WARNING.len());
+        let mut found_error = false;
+        if let Some(token_spans) = missing_from_lexer {
+            let warning_prefix = if lex_build_env.warnings_are_errors() {
+                ERROR
+            } else {
+                WARNING
+            };
+            let warn_indent = " ".repeat(warning_prefix.len());
+            if lex_build_env.warnings_are_errors() || !(quiet || lex_build_env.show_warnings()) {
                 eprintln!(
-                    "{WARNING} these tokens are not referenced in the lexer but defined as follows"
+                    "{warning_prefix} these tokens are not referenced in the lexer but defined as follows"
                 );
                 eprintln!(
                     "{warn_indent} {}",
@@ -370,28 +383,28 @@ fn main() {
                     );
                 }
                 eprintln!();
+                found_error = lex_build_env.warnings_are_errors();
             }
-            if let Some(token_spans) = missing_from_parser {
-                let err_indent = " ".repeat(ERROR.len());
+        }
+        if let Some(token_spans) = missing_from_parser {
+            let err_indent = " ".repeat(ERROR.len());
+            eprintln!(
+                "{ERROR} these tokens are not referenced in the grammar but defined as follows"
+            );
+            eprintln!(
+                "{err_indent} {}",
+                lex_diag.file_location_msg("in the lexer", None)
+            );
+            for span in token_spans {
                 eprintln!(
-                    "{ERROR} these tokens are not referenced in the grammar but defined as follows"
+                    "{}",
+                    lex_diag.underline_span_with_text(span, "Missing from parser".to_string(), '^')
                 );
-                eprintln!(
-                    "{err_indent} {}",
-                    lex_diag.file_location_msg("in the lexer", None)
-                );
-                for span in token_spans {
-                    eprintln!(
-                        "{}",
-                        lex_diag.underline_span_with_text(
-                            span,
-                            "Missing from parser".to_string(),
-                            '^'
-                        )
-                    );
-                }
-                process::exit(1);
             }
+            found_error = true;
+        }
+        if found_error {
+            process::exit(1);
         }
     }
     let now = OffsetDateTime::now_utc();
