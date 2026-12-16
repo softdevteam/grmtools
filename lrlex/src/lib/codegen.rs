@@ -1,3 +1,17 @@
+//! A *Sans-I/O* builder for lexer code generation.
+//!
+//! **Note:** [CTLexerBuilder](crate::CTLexerBuilder) presents a simpler interface when generating code from cargo.
+//!
+//! The code generation process has three phases, represented by the following types (in order):
+//!
+//! 1. [LexerSrcEnv] Owns and collects arguments needed to generate a [LexerDef] from a grammar source string.
+//! 2. [LexerBuildEnv] Owns a [LexerDef] generated from the previous phase and collects arguments needed for code generation.
+//! 3. [LexerCodegen] From the lexer def, and rule id mappings generates a rust source [String].
+//!
+//! In addition to generating code this module will parse entries in the `%grmtools` header affecting
+//! code generation, and provide convenience methods for accessing other entries also configurable
+//! via builder methods.
+
 use cfgrammar::header::{
     CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
     LRLEX_KEYS, REGEX_KEYS,
@@ -23,6 +37,7 @@ use std::{
 static RE_TOKEN_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-zA-Z_][a-zA-Z_0-9]*$").unwrap());
 
+/// Errors produced by a lexer source environment.
 #[non_exhaustive]
 pub enum LexerSrcEnvError {
     HeaderError(HeaderError),
@@ -46,6 +61,10 @@ impl fmt::Display for LexerSrcEnvError {
     }
 }
 
+/// The first step of the code generation process.
+///
+/// A lexer source environment owns a lexer source string, the contents of a *.l* file.
+/// It collects the arguments needed to generate an [LexerDef], and can construct a [LexerBuildEnv].
 pub struct LexerSrcEnv<'a, LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -56,6 +75,7 @@ where
     phantom_storaget: PhantomData<LexerTypesT::StorageT>,
 }
 
+/// Arguments that may be specified when construcing a [LexerBuildEnv]
 pub struct LexerBuildEnvArgs {
     mod_name: Option<String>,
     lexerkind: Option<LexerKind>,
@@ -68,6 +88,7 @@ pub struct LexerBuildEnvArgs {
 }
 
 impl LexerBuildEnvArgs {
+    /// Constructs a new argument builder for the build environment.
     pub fn new() -> Self {
         Self {
             mod_name: None,
@@ -81,27 +102,34 @@ impl LexerBuildEnvArgs {
         }
     }
 
+    /// Sets the mod name.
     pub fn mod_name(mut self, mod_name: Option<String>) -> Self {
         self.mod_name = mod_name;
         self
     }
 
+    /// Sets the lexerkind.
     pub fn lexerkind(mut self, lexerkind: Option<LexerKind>) -> Self {
         self.lexerkind = lexerkind;
         self
     }
 
+    /// Sets the visibility.
     pub fn visibility(mut self, visibility: Visibility) -> Self {
         self.visibility = visibility;
         self
     }
 
+    /// Sets the lex flags.
     pub fn lex_flags(mut self, lex_flags: LexFlags) -> Self {
         self.lex_flags = lex_flags;
         self
     }
 }
 
+/// The second step of the code generation process.
+///
+/// Owns a [LexerDef] generated from a [LexerSrcEnv] and collects arguments relevant to code generation.
 pub struct LexerBuildEnv<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -113,18 +141,19 @@ where
     lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
     /// The value `warnings_are_errors` is resolved to the first available value searched in the following order:
     ///
-    /// 1. The value of the `LexerBuildEnvArgs` field if it is `Some`.
+    /// 1. The value of the [LexerBuildEnvArgs] field if it is `Some`.
     /// 2. A value `warnings_are_errors` contained in a `%grmtools` header if it is present.
-    /// 3. The value of the `LexerBuildEnvArgs` field `warnings_are_errors_default` or true.
+    /// 3. The value of the [LexerBuildEnvArgs] field `warnings_are_errors_default` or true.
     warnings_are_errors: bool,
     /// The value `show_warnings` is resolved to the first available value searched in the following order:
     ///
-    /// 1. The value of the `LexerBuildEnvArgs` field if it is `Some`.
+    /// 1. The value of the [LexerBuildEnvArgs] field if it is `Some`.
     /// 2. A value `show_warnings` contained in a `%grmtools` header if it is present.
-    /// 3. The value of the `LexerBuildEnvArgs` field `show_warnings_default` or true.
+    /// 3. The value of the [LexerBuildEnvArgs] field `show_warnings_default` or true.
     show_warnings: bool,
 }
 
+/// Artifacts built during the [LexerBuildEnv] phase.
 #[non_exhaustive]
 pub struct LexerBuildEnvBundle<LexerTypesT>
 where
@@ -134,6 +163,9 @@ where
     pub lexerdef: LRNonStreamingLexerDef<LexerTypesT>,
 }
 
+/// The final step of the code generation process.
+///
+/// The mechanism to generate rust source code [String] representation of a lexer.
 pub struct LexerCodegen<LexerTypesT>
 where
     LexerTypesT: LexerTypes,
@@ -143,6 +175,7 @@ where
     timestamp: String,
 }
 
+/// Artifacts built during the [LexerCodegen] phase.
 #[non_exhaustive]
 pub struct LexerCodegenBundle<LexerTypesT>
 where
@@ -157,6 +190,11 @@ where
     LexerTypesT: LexerTypes,
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
+    /// Constructs a new [LexerSrcEnv] given a [String] containing the contents of a `.y` file
+    /// and an optional path to the grammar.
+    ///
+    /// The path is only used as information, there will not be any filesystem interactions
+    /// involving the path.
     pub fn new(
         src: &'a str,
         path: Option<&Path>,
@@ -289,6 +327,8 @@ where
         if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
+    /// Generates a [LexerDef] from the given sources resolving any unspecified values to their defaults.
+    /// Constructs a [LexerBuildEnv] to own it the with the given arguments.
     pub fn build_env(
         self,
         mut args: LexerBuildEnvArgs,
@@ -451,6 +491,7 @@ where
 
 #[non_exhaustive]
 #[derive(Debug)]
+/// Errors produced by the build environment.
 pub enum LexerBuildEnvError {}
 
 impl fmt::Display for LexerBuildEnvError {
@@ -465,34 +506,42 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     LexerTypesT::StorageT: TryFrom<usize>,
 {
+    /// Returns the [LexerKind]
     pub fn lexerkind(&self) -> &LexerKind {
         &self.lexerkind
     }
 
+    /// Returns the module name.
     pub fn mod_name(&self) -> &String {
         &self.mod_name
     }
 
+    /// Returns whether warnings should be shown.
     pub fn show_warnings(&self) -> bool {
         self.show_warnings
     }
 
+    /// Returns whether warnings should be treated as errors.
     pub fn warnings_are_errors(&self) -> bool {
         self.warnings_are_errors
     }
 
+    /// Borrows the [LRNonStreamingLexerDef]
     pub fn lexerdef(&self) -> &LRNonStreamingLexerDef<LexerTypesT> {
         &self.lexerdef
     }
 
+    /// Borrows the [LRNonStreamingLexerDef] mutably.
     pub fn lexerdef_mut(&mut self) -> &mut LRNonStreamingLexerDef<LexerTypesT> {
         &mut self.lexerdef
     }
 
+    /// Returns the lex flags
     pub fn lex_flags(&self) -> &LexFlags {
         self.lexerdef.lex_flags()
     }
 
+    /// Constructs and returns a code generator for this build environment.
     pub fn code_generator(
         &self,
         rule_ids_map: Option<HashMap<String, LexerTypesT::StorageT>>,
@@ -504,6 +553,7 @@ where
         })
     }
 
+    /// When finished with the build_env, gives the caller ownership of all the build env artifacts.
     pub fn finish(self) -> LexerBuildEnvBundle<LexerTypesT> {
         LexerBuildEnvBundle {
             lexerdef: self.lexerdef,
@@ -512,6 +562,7 @@ where
 }
 
 #[non_exhaustive]
+/// Errors produced during code generation.
 pub enum LexerCodegenError {
     InvalidRustIdentifierModName { mod_name: String, error: syn::Error },
 }
@@ -532,6 +583,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     LexerTypesT::StorageT: TryFrom<usize> + ToTokens,
 {
+    /// Returns the rule ids map if given.
     pub fn rule_ids_map(&self) -> Option<&HashMap<String, LexerTypesT::StorageT>> {
         self.rule_ids_map.as_ref()
     }
@@ -694,6 +746,7 @@ where
         })
     }
 
+    /// Generates a rust source [String] representation of a lexer.
     pub fn generate(
         &self,
         build_env: &LexerBuildEnv<LexerTypesT>,
@@ -714,6 +767,7 @@ where
         Ok(outs)
     }
 
+    /// When finished with the code generator, gives the caller ownership of all the artifacts built for this phase.
     pub fn finish(self) -> LexerCodegenBundle<LexerTypesT> {
         LexerCodegenBundle {
             _phantom_token: PhantomData,
