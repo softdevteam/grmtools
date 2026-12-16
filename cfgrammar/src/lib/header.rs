@@ -111,6 +111,15 @@ impl fmt::Display for HeaderErrorKind {
 pub struct GrmtoolsSectionParser<'input> {
     src: &'input str,
     required: bool,
+    crate_hint: CrateHint,
+}
+
+/// Specifies which crate the header being parsed belongs to.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum CrateHint {
+    LRPar,
+    LRLex,
 }
 
 /// The value contained within a `Header`
@@ -138,19 +147,28 @@ pub enum Value {
     Namespaced(String, Span),
 }
 
-impl TryInto<bool> for &HeaderValue {
+impl TryFrom<&HeaderValue> for bool {
     type Error = HeaderError;
-    fn try_into(self) -> Result<bool, Self::Error> {
+    fn try_from(val: &HeaderValue) -> Result<bool, Self::Error> {
+        (&val.1).try_into()
+    }
+}
+
+impl TryFrom<&Value> for bool {
+    type Error = HeaderError;
+
+    fn try_from(val: &Value) -> Result<Self, Self::Error> {
         macro_rules! fmt_err {
-            ($found:literal,$span:ident) => {
+            ($found:literal, $span:ident) => {
                 Err(HeaderError {
                     kind: HeaderErrorKind::ConversionError("bool", $found.to_string()),
-                    locations: vec![$span],
+                    locations: vec![*$span],
                 })
             };
         }
-        match self.1 {
-            Value::Bool(flag, _) => Ok(flag),
+
+        match val {
+            Value::Bool(flag, _) => Ok(*flag),
             Value::String(_, span) => fmt_err!("Found string", span),
             Value::Num(_, span) => fmt_err!("Found numeric", span),
             Value::Array(_, span) => fmt_err!("Found array", span),
@@ -158,6 +176,7 @@ impl TryInto<bool> for &HeaderValue {
         }
     }
 }
+
 macro_rules! try_into_numeric {
     ($typ:ty) => {
         impl TryInto<$typ> for &HeaderValue {
@@ -219,15 +238,36 @@ static RE_DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]+").unwr
 static RE_STRING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^\"(\\.|[^"\\])*\""#).unwrap());
 
 #[doc(hidden)]
-pub static KEY_CRATE_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    let mut map = HashMap::new();
+pub static LRPAR_PREFIX_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    let mut map: HashMap<&str, &str> = HashMap::new();
     let cfgrammar = ["yacckind"];
-    let lrpar = ["recoverer", "test_files", "serialisation_format"];
+    let lrpar = [
+        "recoverer",
+        "test_files",
+        "serialisation_format",
+        "show_warnings",
+        "warnings_are_errors",
+    ];
+
+    for s in cfgrammar {
+        map.insert(s, "cfgrammar");
+    }
+    for s in lrpar {
+        map.insert(s, "lrpar");
+    }
+    map
+});
+
+#[doc(hidden)]
+pub static LRLEX_PREFIX_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    let mut map: HashMap<&str, &str> = HashMap::new();
     let lrlex = [
         "lexerkind",
         "allow_wholeline_comments",
         "posix_escapes",
         "ignore_verbatim_code",
+        "show_warnings",
+        "warnings_are_errors",
     ];
     let regex = [
         "case_insensitive",
@@ -241,12 +281,6 @@ pub static KEY_CRATE_MAP: LazyLock<HashMap<&'static str, &'static str>> = LazyLo
         "dfa_size_limit",
         "nest_limit",
     ];
-    for s in cfgrammar {
-        map.insert(s, "cfgrammar");
-    }
-    for s in lrpar {
-        map.insert(s, "lrpar");
-    }
     for s in lrlex {
         map.insert(s, "lrlex");
     }
@@ -266,6 +300,8 @@ pub static LRPAR_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrpar.recoverer",
         "lrpar.test_files",
         "lrpar.serialisation_format",
+        "lrpar.show_warnings",
+        "lrpar.warnings_are_errors",
     ])
 });
 
@@ -276,6 +312,8 @@ pub static LRLEX_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrlex.allow_wholeline_comments",
         "lrlex.posix_escapes",
         "lrlex.ignore_verbatim_code",
+        "lrlex.show_warnings",
+        "lrlex.warnings_are_errors",
     ])
 });
 
@@ -434,8 +472,12 @@ impl<'input> GrmtoolsSectionParser<'input> {
     /// produced. If a caller requires a value they should
     /// produce an error that specifies the required value.
     ///
-    pub fn new(src: &'input str, required: bool) -> Self {
-        Self { src, required }
+    pub fn new(src: &'input str, required: bool, crate_hint: CrateHint) -> Self {
+        Self {
+            src,
+            required,
+            crate_hint,
+        }
     }
 
     #[allow(clippy::type_complexity)]
@@ -451,7 +493,11 @@ impl<'input> GrmtoolsSectionParser<'input> {
                     let (key, key_loc, val, j) = match self.parse_key_value(i) {
                         Ok((key, key_loc, val, pos)) => {
                             let key = if !RE_CRATE_DOT.is_match(&key) {
-                                if let Some(crate_name) = KEY_CRATE_MAP.get(key.as_str()) {
+                                let inferred_prefix = match self.crate_hint {
+                                    CrateHint::LRLex => LRLEX_PREFIX_MAP.get(key.as_str()),
+                                    CrateHint::LRPar => LRPAR_PREFIX_MAP.get(key.as_str()),
+                                };
+                                if let Some(crate_name) = inferred_prefix {
                                     format!("{crate_name}.{key}")
                                 } else {
                                     errs.push(HeaderError {
@@ -651,7 +697,7 @@ mod test {
         ];
         for src in srcs {
             for flag in [true, false] {
-                let parser = GrmtoolsSectionParser::new(src, flag);
+                let parser = GrmtoolsSectionParser::new(src, flag, CrateHint::LRPar);
                 let res = parser.parse();
                 assert!(res.is_err());
             }
@@ -662,7 +708,7 @@ mod test {
     fn test_header_missing_curly_bracket_empty() {
         let src = "%grmtools {";
         for flag in [true, false] {
-            let parser = GrmtoolsSectionParser::new(src, flag);
+            let parser = GrmtoolsSectionParser::new(src, flag, CrateHint::LRPar);
             let res = parser.parse();
             assert!(res.is_err());
         }
@@ -672,7 +718,7 @@ mod test {
     fn test_header_missing_curly_bracket_invalid() {
         let src = "%grmtools {####";
         for flag in [true, false] {
-            let parser = GrmtoolsSectionParser::new(src, flag);
+            let parser = GrmtoolsSectionParser::new(src, flag, CrateHint::LRPar);
             let res = parser.parse();
             assert!(res.is_err());
         }
@@ -682,7 +728,7 @@ mod test {
     fn test_header_duplicates() {
         let src = "%grmtools {test.dupe, !test.dupe, test.dupe: test}";
         for flag in [true, false] {
-            let parser = GrmtoolsSectionParser::new(src, flag);
+            let parser = GrmtoolsSectionParser::new(src, flag, CrateHint::LRPar);
             let res = parser.parse();
             let errs = res.unwrap_err();
             assert_eq!(errs.len(), 1);
@@ -698,7 +744,7 @@ mod test {
             "%grmtools {test_files: foo*.test,}",
         ];
         for src in srcs {
-            let parser = GrmtoolsSectionParser::new(src, true);
+            let parser = GrmtoolsSectionParser::new(src, true, CrateHint::LRPar);
             let res = parser.parse();
             let errs = res.unwrap_err();
             assert_eq!(errs.len(), 1);

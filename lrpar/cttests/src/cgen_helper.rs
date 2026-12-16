@@ -8,7 +8,14 @@ use std::{
 use yaml_rust2::YamlLoader;
 
 #[allow(dead_code)]
-pub(crate) fn run_test_path<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn run_test_path<P: AsRef<Path> + std::fmt::Debug>(
+    path: P,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let test_note = if path.as_ref().iter().any(|part| part == "ctfails") {
+        "ctfail"
+    } else {
+        "test"
+    };
     let out_dir = env::var("OUT_DIR").unwrap();
     if path.as_ref().is_file() {
         println!("cargo::rerun-if-changed={}", path.as_ref().display());
@@ -70,14 +77,13 @@ pub(crate) fn run_test_path<P: AsRef<Path>>(path: P) -> Result<(), Box<dyn std::
 
         // The code below, in essence, replicates lrlex and lrpar's internal / undocumented
         // filename conventions. If those change, this code will also have to change.
-
         // Create grammar files
         let base = path.as_ref().file_stem().unwrap().to_str().unwrap();
         let mut pg = PathBuf::from(&out_dir);
-        pg.push(format!("{}.test.y", base));
+        pg.push(format!("{}.{test_note}.y", base));
         fs::write(&pg, grm).unwrap();
         let mut pl = PathBuf::from(&out_dir);
-        pl.push(format!("{}.test.l", base));
+        pl.push(format!("{}.{test_note}.l", base));
         fs::write(&pl, lex).unwrap();
 
         if let Some(extra_files) = docs[0]["extra_files"].as_hash() {

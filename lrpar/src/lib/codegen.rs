@@ -32,8 +32,8 @@ use crate::{
 use cfgrammar::{
     RIdx, Symbol,
     header::{
-        CFGRAMMAR_KEYS, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind, HeaderValue,
-        LRPAR_KEYS,
+        CFGRAMMAR_KEYS, CrateHint, GrmtoolsSectionParser, Header, HeaderError, HeaderErrorKind,
+        HeaderValue, LRPAR_KEYS,
     },
     yacc::{
         YaccGrammar, YaccGrammarError, YaccGrammarWarning, YaccKind, YaccOriginalActionKind,
@@ -60,6 +60,7 @@ pub enum ParserSrcEnvError {
     HeaderError(HeaderError),
     MissingYaccKind,
     MissingModName,
+    YaccGrammarWarning(cfgrammar::yacc::YaccGrammarWarning),
 }
 
 impl From<HeaderError> for ParserSrcEnvError {
@@ -129,6 +130,7 @@ impl fmt::Display for ParserSrcEnvError {
             Self::HeaderError(e) => e.to_string(),
             Self::MissingYaccKind => "Code generator cannot resolve yacc kind".to_string(),
             Self::MissingModName => "Code generator requires a mod name".to_string(),
+            Self::YaccGrammarWarning(w) => w.to_string(),
         })
     }
 }
@@ -188,8 +190,10 @@ pub struct ParserBuildEnvArgs<'a> {
     rust_edition: RustEdition,
     visibility: Visibility,
     error_on_conflicts: bool,
-    show_warnings: bool,
-    warnings_are_errors: bool,
+    show_warnings: Option<bool>,
+    show_warnings_default: bool,
+    warnings_are_errors: Option<bool>,
+    warnings_are_errors_default: bool,
 }
 
 /// Owns an AST generated from a [`ParserSrcEnv`] and collects arguments relevant to grammar construction and code generation.
@@ -207,6 +211,18 @@ where
     mod_name: String,
     grammar_path: Option<String>,
     registered_prefixes: HashSet<String>,
+    /// The value `warnings_are_errors` is resolved to the first available value searched in the following order:
+    ///
+    /// 1. The value of the `ParserBuildEnvArgs` field if it is `Some`.
+    /// 2. A value `warnings_are_errors` contained in a `%grmtools` header if it is present.
+    /// 3. The value of the `ParserBuildEnvArgs` field `warnings_are_errors_default` or true.
+    warnings_are_errors: bool,
+    /// The value `show_warnings` is resolved to the first available value searched in the following order:
+    ///
+    /// 1. The value of the `ParserBuildEnvArgs` field if it is `Some`.
+    /// 2. A value `show_warnings` contained in a `%grmtools` header if it is present.
+    /// 3. The value of the `ParserBuildEnvArgs` field `show_warnings_default` or true.
+    show_warnings: bool,
 }
 
 #[non_exhaustive]
@@ -246,8 +262,10 @@ impl<'a> ParserBuildEnvArgs<'a> {
             visibility: Visibility::Private,
             rust_edition: RustEdition::Rust2021,
             error_on_conflicts: true,
-            show_warnings: true,
-            warnings_are_errors: true,
+            show_warnings: None,
+            show_warnings_default: true,
+            warnings_are_errors: None,
+            warnings_are_errors_default: true,
         }
     }
 
@@ -285,14 +303,26 @@ impl<'a> ParserBuildEnvArgs<'a> {
     }
 
     /// Sets whether warnings should be shown.
-    pub fn show_warnings(mut self, show_warnings: bool) -> Self {
+    pub fn show_warnings(mut self, show_warnings: Option<bool>) -> Self {
         self.show_warnings = show_warnings;
         self
     }
 
-    /// Sets whether warnings should be treated as errors.
-    pub fn warnings_are_errors(mut self, warnings_are_errors: bool) -> Self {
+    /// Sets whether warnings should be shown.
+    pub fn show_warnings_default(mut self, show_warnings_default: bool) -> Self {
+        self.show_warnings_default = show_warnings_default;
+        self
+    }
+
+    /// Sets whether the user specified whether warnings should be treated as errors.
+    pub fn warnings_are_errors(mut self, warnings_are_errors: Option<bool>) -> Self {
         self.warnings_are_errors = warnings_are_errors;
+        self
+    }
+
+    /// Sets the default value to be used when `warnings_are_errors` is left unspecified.
+    pub fn warnings_are_errors_default(mut self, warnings_are_errors: bool) -> Self {
+        self.warnings_are_errors_default = warnings_are_errors;
         self
     }
 }
@@ -499,7 +529,7 @@ where
         usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
     {
         let mut errs = Vec::new();
-        let header = match GrmtoolsSectionParser::new(self.src, false).parse() {
+        let header = match GrmtoolsSectionParser::new(self.src, false, CrateHint::LRPar).parse() {
             Ok((header, _)) => header,
             Err(es) => {
                 for e in es {
@@ -511,8 +541,43 @@ where
         let ast_with_validity_info = self
             .resolve_ast_with_validity_info(args.ast_with_validity_info, &header)
             .map_err(|e| errs.push(e))
-            .ok();
-        self.check_unused_grmtools_header_values(ast_with_validity_info.as_ref().unwrap())
+            .ok()
+            .unwrap();
+        let warnings_are_errors = args.warnings_are_errors.unwrap_or_else(|| {
+            if let Some((_, val)) = ast_with_validity_info.header_value_get(
+                "lrpar.warnings_are_errors",
+                cfgrammar::unstable_api::UnstableApi,
+            ) {
+                bool::try_from(val)
+                    .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
+                    .ok()
+                    .unwrap_or(args.warnings_are_errors_default)
+            } else {
+                args.warnings_are_errors_default
+            }
+        });
+        let show_warnings = args.show_warnings.unwrap_or_else(|| {
+            if let Some((_, val)) = ast_with_validity_info
+                .header_value_get("lrpar.show_warnings", cfgrammar::unstable_api::UnstableApi)
+            {
+                bool::try_from(val)
+                    .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
+                    .ok()
+                    .unwrap_or(args.show_warnings_default)
+            } else {
+                args.show_warnings_default
+            }
+        });
+        if warnings_are_errors && !ast_with_validity_info.ast().warnings().is_empty() {
+            errs.extend(
+                ast_with_validity_info
+                    .ast()
+                    .warnings()
+                    .iter()
+                    .map(|w| ParserSrcEnvError::YaccGrammarWarning(w.clone())),
+            )
+        }
+        self.check_unused_grmtools_header_values(&ast_with_validity_info)
             .map_err(|es| errs.extend(es))
             .ok();
         let recoverer = self
@@ -528,13 +593,15 @@ where
             return Err(errs);
         }
         let mut build_env = ParserBuildEnv {
-            ast_with_validity_info: ast_with_validity_info.expect("unreachable"),
+            ast_with_validity_info,
             cache_args: args,
             registered_prefixes: HashSet::new(),
             recoverer: recoverer.expect("unreachable"),
             serialisation_format: serialisation_format.expect("unreachable"),
             mod_name: mod_name.expect("unreachable"),
             grammar_path: self.grammar_path_cache_entry,
+            show_warnings,
+            warnings_are_errors,
             phantom_storaget: PhantomData,
         };
         build_env.register_prefix("cfgrammar").expect("unreachable");
@@ -585,12 +652,12 @@ where
 
     /// Returns whether warnings should be shown.
     pub fn show_warnings(&self) -> bool {
-        self.cache_args.show_warnings
+        self.show_warnings
     }
 
     /// Returns whether warnings should be treated as errors.
     pub fn warnings_are_errors(&self) -> bool {
-        self.cache_args.warnings_are_errors
+        self.warnings_are_errors
     }
 
     /// Returns whether conflicts should be treated as errors.

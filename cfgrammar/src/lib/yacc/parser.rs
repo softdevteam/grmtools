@@ -16,7 +16,7 @@ use wincode::{SchemaRead, SchemaWrite};
 
 use crate::{
     Span, Spanned,
-    header::{GrmtoolsSectionParser, Header, HeaderErrorKind},
+    header::{CrateHint, GrmtoolsSectionParser, Header, HeaderErrorKind},
 };
 
 pub type YaccGrammarResult<T> = Result<T, Vec<YaccGrammarError>>;
@@ -339,7 +339,7 @@ impl YaccParser<'_> {
 
     pub(crate) fn parse(&mut self) -> YaccGrammarResult<usize> {
         let mut errs = Vec::new();
-        let (header, pos) = GrmtoolsSectionParser::new(self.src, false)
+        let (header, pos) = GrmtoolsSectionParser::new(self.src, false, CrateHint::LRPar)
             .parse()
             .map_err(|mut errs| errs.drain(..).map(|e| e.into()).collect::<Vec<_>>())?;
         self.header = Some(header);

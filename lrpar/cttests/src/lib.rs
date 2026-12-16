@@ -14,6 +14,9 @@ use lrpar::lrpar_mod;
 #[cfg(test)]
 use lrpar::{Lexeme, Lexer, NonStreamingLexer};
 
+#[cfg(test)]
+use cfgrammar::header::{CrateHint, GrmtoolsSectionParser};
+
 lrlex_mod!("calc_multitypes.l");
 lrpar_mod!("calc_multitypes.y");
 
@@ -365,8 +368,9 @@ fn test_grmtools_section_files() {
     let examples_l_glob = format!("{examples_glob}/*.l");
     let examples_y_glob = format!("{examples_glob}/*.y");
     let out_dir = env!("OUT_DIR");
-    let cttests_l_glob = format!("{out_dir}/*.l");
-    let cttests_y_glob = format!("{out_dir}/*.y");
+    // We want to test for *.test.l and avoid *.ctfail.l, etc
+    let cttests_l_glob = format!("{out_dir}/*.test.l");
+    let cttests_y_glob = format!("{out_dir}/*.test.y");
     let files = glob(&examples_l_glob)
         .unwrap()
         .chain(glob(&examples_y_glob).unwrap())
@@ -376,6 +380,12 @@ fn test_grmtools_section_files() {
     assert!(!files.is_empty());
     for file_path in files {
         let file_path = file_path.unwrap();
+        let crate_hint = match file_path.extension().and_then(|s| s.to_str()) {
+            None => panic!("Unknown file extension "),
+            Some("y") => CrateHint::LRPar,
+            Some("l") => CrateHint::LRLex,
+            Some(other) => panic!("Unknown file extension {other}"),
+        };
         let mut s = String::new();
         let mut f = File::open(&file_path).unwrap();
         let _ = f.read_to_string(&mut s).unwrap();
@@ -386,8 +396,9 @@ fn test_grmtools_section_files() {
             let lexerdef = grmtools_section_l::lexerdef();
             let s = String::from_utf8(buf).unwrap();
             let l = lexerdef.lexer(&s);
-            let (yacc_parsed, errs) = grmtools_section_y::parse(&l);
-            let parser = cfgrammar::header::GrmtoolsSectionParser::new(&s, true);
+            eprintln!("{file_path:?} {crate_hint:?}");
+            let (yacc_parsed, errs) = grmtools_section_y::parse(&l, crate_hint);
+            let parser = GrmtoolsSectionParser::new(&s, true, crate_hint);
             let (header_parsed, _) = parser.parse().unwrap();
             assert_eq!(yacc_parsed.unwrap().unwrap(), header_parsed);
             assert!(errs.is_empty());
@@ -424,9 +435,9 @@ fn test_grmtools_section_strings() {
     let lexerdef = grmtools_section_l::lexerdef();
     for src in srcs {
         let l = lexerdef.lexer(src);
-        let (yacc_parsed, errs) = grmtools_section_y::parse(&l);
+        let (yacc_parsed, errs) = grmtools_section_y::parse(&l, CrateHint::LRPar);
         let yacc_parsed = yacc_parsed.unwrap().unwrap();
-        let parser = cfgrammar::header::GrmtoolsSectionParser::new(src, true);
+        let parser = GrmtoolsSectionParser::new(src, true, CrateHint::LRPar);
         let (header_parsed, _) = parser.parse().unwrap();
         assert_eq!(yacc_parsed, header_parsed);
         assert!(errs.is_empty());

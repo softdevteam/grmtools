@@ -152,8 +152,8 @@ where
     rule_ids_map: Option<HashMap<String, LexerTypesT::StorageT>>,
     allow_missing_terms_in_lexer: bool,
     allow_missing_tokens_in_parser: bool,
-    warnings_are_errors: bool,
-    show_warnings: bool,
+    warnings_are_errors: Option<bool>,
+    show_warnings: Option<bool>,
     lex_flags: LexFlags,
     #[cfg(test)]
     inspect_lexerkind_cb: Option<Box<dyn Fn(&LexerKind) -> Result<(), Box<dyn Error>>>>,
@@ -217,8 +217,8 @@ where
             rule_ids_map: None,
             allow_missing_terms_in_lexer: false,
             allow_missing_tokens_in_parser: false,
-            warnings_are_errors: false,
-            show_warnings: true,
+            warnings_are_errors: None,
+            show_warnings: None,
             lex_flags: UNSPECIFIED_LEX_FLAGS,
             #[cfg(test)]
             inspect_lexerkind_cb: None,
@@ -530,6 +530,7 @@ where
         let code_gen = build_env
             .code_generator(self.rule_ids_map, env!("VERGEN_BUILD_TIMESTAMP"))
             .map_err(|e| match e {})?;
+
         let (mut missing_from_lexer, missing_from_parser) = {
             let lexerdef = Box::new(build_env.lexerdef_mut());
             match code_gen.rule_ids_map() {
@@ -615,16 +616,16 @@ where
             has_unallowed_missing = true;
         }
         if !self.allow_missing_tokens_in_parser
-            && self.show_warnings
+            && build_env.show_warnings()
             && let Some(ref mfp) = missing_from_parser
         {
-            let error_prefix = if self.warnings_are_errors {
+            let mut outs = Vec::new();
+            let error_prefix = if build_env.warnings_are_errors() {
                 ERROR
             } else {
                 WARNING
             };
             let err_indent = " ".repeat(error_prefix.len());
-            let mut outs = Vec::new();
             outs.push(format!("{error_prefix} these tokens are not referenced in the grammar but defined as follows"));
             outs.push(format!(
                 "{err_indent} {}",
@@ -640,14 +641,14 @@ where
             }
 
             for s in outs {
-                if !self.warnings_are_errors && std::env::var("OUT_DIR").is_ok() {
+                if !build_env.warnings_are_errors() && std::env::var("OUT_DIR").is_ok() {
                     println!("cargo:warning={}", s)
                 } else {
                     eprintln!("{}", s);
                 }
             }
 
-            has_unallowed_missing |= self.warnings_are_errors;
+            has_unallowed_missing |= build_env.warnings_are_errors();
         }
         if has_unallowed_missing {
             fs::remove_file(outp).ok();
@@ -766,14 +767,14 @@ where
     /// If set to true, [CTLexerBuilder::build] will return an error if the given lexer contains
     /// any warnings. Defaults to `true`.
     pub fn warnings_are_errors(mut self, flag: bool) -> Self {
-        self.warnings_are_errors = flag;
+        self.warnings_are_errors = Some(flag);
         self
     }
 
     /// If set to true, [CTParserBuilder::build] will print warnings to stderr, or via cargo when
     /// running under cargo. Defaults to `true`.
     pub fn show_warnings(mut self, flag: bool) -> Self {
-        self.show_warnings = flag;
+        self.show_warnings = Some(flag);
         self
     }
 

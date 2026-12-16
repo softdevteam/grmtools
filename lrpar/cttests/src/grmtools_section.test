@@ -6,6 +6,7 @@ grammar: |
     }
     %token MAGIC IDENT NUM STRING
     %epp MAGIC "%grmtools"
+    %parse-param crate_hint: cfgrammar::header::CrateHint
     %%
     start -> Result<Header, Vec<HeaderError>>
     : MAGIC '{' contents '}' { $3 }
@@ -20,7 +21,11 @@ grammar: |
     : valbind {
         let ((key, key_span), val) = $1;
         let key = if !RE_CRATE_DOT.is_match(&key) {
-            if let Some(crate_name) = KEY_CRATE_MAP.get(key.as_str()) {
+            let inferred_prefix = match crate_hint {
+                CrateHint::LRLex => LRLEX_PREFIX_MAP.get(key.as_str()),
+                CrateHint::LRPar => LRPAR_PREFIX_MAP.get(key.as_str()),
+            };
+            if let Some(crate_name) = inferred_prefix {
                 format!("{crate_name}.{key}")
             } else {
                 key
@@ -48,7 +53,11 @@ grammar: |
     | val_seq ',' valbind {
         let ((key, key_span), val) = $3;
         let key = if !RE_CRATE_DOT.is_match(&key) {
-            if let Some(crate_name) = KEY_CRATE_MAP.get(key.as_str()) {
+            let inferred_prefix = match crate_hint {
+                CrateHint::LRLex => LRLEX_PREFIX_MAP.get(key.as_str()),
+                CrateHint::LRPar => LRPAR_PREFIX_MAP.get(key.as_str()),
+            };
+            if let Some(crate_name) = inferred_prefix {
                 format!("{crate_name}.{key}")
             } else {
                 key
@@ -159,12 +168,14 @@ grammar: |
     use cfgrammar::{
         Span,
         header::{
+            CrateHint,
             Header,
             HeaderError,
             HeaderErrorKind,
             HeaderValue,
             Value,
-            KEY_CRATE_MAP,
+            LRPAR_PREFIX_MAP,
+            LRLEX_PREFIX_MAP,
             RE_CRATE_DOT,
         },
     };
