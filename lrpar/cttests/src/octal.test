@@ -1,0 +1,19 @@
+name: Test octal flag via builder.
+yacckind: Original(YaccOriginalActionKind::NoAction)
+lex_flags: ['octal']
+grammar: |
+    %grmtools {
+        test_files: ["*.octal_input"],
+    }
+    %start Start 
+    %%
+    Start: 'a';
+
+lexer: |
+    %%
+    \141 'a'
+    [\t\n ]+ ;
+
+extra_files:
+  test.octal_input: |
+    a

@@ -1,0 +1,12 @@
+name: Test disabling octal lexflag via grmtools header.
+yacckind: Original(YaccOriginalActionKind::NoAction)
+grammar: |
+    %start Start 
+    %%
+    Start: 'a';
+
+lexer: |
+    %grmtools{!octal}
+    %%
+    \141 'a'
+    [\t\n ]+ ;
