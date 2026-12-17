@@ -1,0 +1,19 @@
+name: Test octal lexflag via grmtools header.
+yacckind: Original(YaccOriginalActionKind::NoAction)
+grammar: |
+    %grmtools {
+        test_files: ["*.octal2_input"],
+    }
+    %start Start 
+    %%
+    Start: 'a';
+
+lexer: |
+    %grmtools{octal}
+    %%
+    \141 'a'
+    [\t\n ]+ ;
+
+extra_files:
+  test.octal2_input: |
+    a

@@ -1,0 +1,12 @@
+name: Test disabling octal flag via builder.
+yacckind: Original(YaccOriginalActionKind::NoAction)
+lex_flags: ['!octal']
+grammar: |
+    %start Start 
+    %%
+    Start: 'a';
+
+lexer: |
+    %%
+    \141 'a'
+    [\t\n ]+ ;

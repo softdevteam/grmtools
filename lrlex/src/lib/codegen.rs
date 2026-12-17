@@ -321,6 +321,7 @@ where
         cvt_bool!("regex.ignore_whitespace", ignore_whitespace, errs);
         cvt_bool!("regex.unicode", unicode, errs);
         cvt_bool!("regex.case_insensitive", case_insensitive, errs);
+        cvt_bool!("regex.octal", octal, errs);
         cvt_num!("regex.size_limit", size_limit, usize, errs);
         cvt_num!("regex.dfa_size_limit", dfa_size_limit, usize, errs);
         cvt_num!("regex.nest_limit", nest_limit, u32, errs);
