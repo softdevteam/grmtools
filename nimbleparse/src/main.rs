@@ -6,15 +6,13 @@ use cfgrammar::{
 use getopts::Options;
 use lrlex::{
     DefaultLexerTypes, LRLexError, LRNonStreamingLexerDef, LexerDef,
-    codegen::{
-        LexerBuildEnvArgs, LexerBuildEnvBundle, LexerCodegenBundle, LexerSrcEnv, LexerSrcEnvError,
-    },
+    codegen::{LexerBuildEnvArgs, LexerSrcEnv, LexerSrcEnvError},
 };
 use lrpar::{
     Lexeme, LexerTypes,
     codegen::{
-        ParserBuildEnvArgs, ParserBuildEnvBundle, ParserBuildEnvError, ParserCodegenBundle,
-        ParserSrcEnv, ParserSrcEnvError,
+        ParserBuildEnvArgs, ParserBuildEnvError, ParserCodegenBundle, ParserSrcEnv,
+        ParserSrcEnvError,
     },
     diagnostics::{DiagnosticFormatter, SpannedDiagnosticFormatter},
     parser::{RTParserBuilder, RecoveryKind},
@@ -315,10 +313,8 @@ fn main() {
         conflicts,
         ..
     } = lrtable;
-    let ParserBuildEnvBundle {
-        ast_with_validity_info,
-        ..
-    } = yacc_build_env.finish();
+    let yacc_env = yacc_build_env.finish();
+
     if dump_state_graph {
         println!("Stategraph:\n{}\n", sgraph.pp_core_states(&grm));
     }
@@ -348,7 +344,7 @@ fn main() {
             "{}",
             yacc_diag.format_conflicts::<DefaultLexerTypes<u32>>(
                 &grm,
-                ast_with_validity_info.ast(),
+                yacc_env.ast_with_validity_info.ast(),
                 c,
                 &sgraph,
                 &stable,
@@ -418,11 +414,11 @@ fn main() {
             process::exit(1);
         }
     };
-    let LexerCodegenBundle { .. } = lex_codegen.finish();
-    let LexerBuildEnvBundle { lexerdef, .. } = lex_build_env.finish();
+    let _ = lex_codegen.finish();
+    let lex_bundle = lex_build_env.finish();
     let parser_build_ctxt = ParserBuildCtxt {
-        ast_with_validity_info,
-        lexerdef,
+        ast_with_validity_info: yacc_env.ast_with_validity_info,
+        lexerdef: lex_bundle.lexerdef,
         grm,
         stable,
         yacc_y_path,
