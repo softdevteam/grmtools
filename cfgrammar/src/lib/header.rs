@@ -70,9 +70,6 @@ pub enum HeaderErrorKind {
     /// An entry occurs multiple times in the header having a span for each entry.
     /// Requires two or more spans.
     DuplicateEntry,
-    /// Very similar to DuplicateEntry except that requires two spans.
-    /// When a value is specified in the builder and a header there is only one span.
-    ConflictingEntry(&'static str),
     /// The value for the corresponding key was invalid.
     InvalidEntry(&'static str),
     /// The key itself was invalid for the given reason.
@@ -97,7 +94,6 @@ impl fmt::Display for HeaderErrorKind {
                 &format!("Invalid key '{key}': {reason}")
             }
             HeaderErrorKind::DuplicateEntry => "Duplicate Entry",
-            HeaderErrorKind::ConflictingEntry(s) => &format!("Conflicting Entry: '{}'", s),
             HeaderErrorKind::ConversionError(t, err_str) => {
                 &format!("Converting header value to type '{}': {}", t, err_str)
             }
@@ -268,6 +264,7 @@ pub static LRLEX_PREFIX_MAP: LazyLock<HashMap<&'static str, &'static str>> = Laz
         "ignore_verbatim_code",
         "show_warnings",
         "warnings_are_errors",
+        "compatible_with",
     ];
     let regex = [
         "case_insensitive",
@@ -314,6 +311,7 @@ pub static LRLEX_KEYS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         "lrlex.ignore_verbatim_code",
         "lrlex.show_warnings",
         "lrlex.warnings_are_errors",
+        "lrlex.compatible_with",
     ])
 });
 

@@ -30,14 +30,14 @@ pub use crate::{
     },
     defaults::{DefaultLexeme, DefaultLexerTypes},
     lexer::{
-        DEFAULT_LEX_FLAGS, LRNonStreamingLexer, LRNonStreamingLexerDef, LexFlags, LexerDef, Rule,
-        UNSPECIFIED_LEX_FLAGS,
+        DEFAULT_LEX_FLAGS, LRNonStreamingLexer, LRNonStreamingLexerDef, LexFlags, LexerDef,
+        POSIX_LEX_FLAGS, Rule, UNSPECIFIED_LEX_FLAGS,
     },
     parser::StartState,
     parser::StartStateOperation,
 };
 
-use cfgrammar::header::{HeaderError, HeaderErrorKind};
+use cfgrammar::header::{HeaderError, HeaderErrorKind, Value};
 use cfgrammar::yacc::parser::SpansKind;
 use cfgrammar::{Span, Spanned};
 
@@ -213,6 +213,32 @@ impl fmt::Display for LRLexError {
     note = "This struct has been renamed to LRNonStreamingLexerDef"
 )]
 pub type NonStreamingLexerDef<StorageT> = LRNonStreamingLexerDef<StorageT>;
+
+#[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
+pub enum LexCompatibility {
+    Posix,
+    Grmtools,
+}
+
+impl TryFrom<&Value> for LexCompatibility {
+    type Error = HeaderError;
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        match value {
+            Value::Namespaced(kind, loc) => match kind.as_str() {
+                "LexCompatibility::Posix" | "Posix" => Ok(LexCompatibility::Posix),
+                _ => Err(HeaderError {
+                    kind: HeaderErrorKind::InvalidEntry("lrlex.compatible_with"),
+                    locations: vec![*loc],
+                }),
+            },
+            val => Err(HeaderError {
+                kind: HeaderErrorKind::InvalidEntry("lrlex.compatible_with"),
+                locations: vec![val.primary_span()],
+            }),
+        }
+    }
+}
 
 /// A convenience macro for including statically compiled `.l` files. A file `src/a/b/c.l`
 /// processed by [CTLexerBuilder::lexer_in_src_dir] can then be used in a crate with

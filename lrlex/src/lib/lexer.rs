@@ -127,6 +127,24 @@ pub const DEFAULT_LEX_FLAGS: LexFlags = LexFlags {
     nest_limit: None,
 };
 
+/// LexFlags with flags set to default values.
+#[doc(hidden)]
+pub const POSIX_LEX_FLAGS: LexFlags = LexFlags {
+    allow_wholeline_comments: Some(false),
+    dot_matches_new_line: Some(false),
+    multi_line: Some(true),
+    octal: Some(true),
+    posix_escapes: Some(true),
+    case_insensitive: None,
+    ignore_verbatim_code: Some(true),
+    ignore_whitespace: None,
+    swap_greed: None,
+    unicode: None,
+    size_limit: None,
+    dfa_size_limit: None,
+    nest_limit: None,
+};
+
 #[doc(hidden)]
 /// LexFlags with all of the values `None`.
 pub const UNSPECIFIED_LEX_FLAGS: LexFlags = LexFlags {

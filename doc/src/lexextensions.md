@@ -29,6 +29,7 @@ other flags should specify their value immediately after the flag name.
 | Flag                          | Value     | Required |
 |-------------------------------|-----------|----------|
 | `lrlex.lexerkind`                   | [LexerKind](lexcompatibility.md#lexerkinds) | &cross;  |
+| `lrlex.compatible_with`             | [LexCompatibility] | &cross; |
 | `lrlex.posix_escapes`[^†]           | bool      | &cross;  |
 | `lrlex.allow_wholeline_comments`[^‡] | bool      | &cross;  |
 | `lrlex.ignore_verbatim_code`        | bool      | &cross;  |
@@ -46,10 +47,12 @@ other flags should specify their value immediately after the flag name.
 [^†]: Enable compatibility with posix escape sequences.
 [^‡]: Enables rust style `// comments` at the start of lines.
 Which requires escaping of `/` when used in a regex.
-[^regex]: Flag gets passed directly to `regex::RegexBuilder`.
 
+### Regex
 
-## Flags affecting Posix compatibility
+Flags beginning with the regex prefix get passed directly to `regex::RegexBuilder`.
+
+### Flags affecting Posix compatibility
 
 As discussed in [Lex compatibility](lexcompatibility.md) the default behaviors of grmtools and rust's regex
 library have differed from that of posix lex.
@@ -64,4 +67,14 @@ The following flags can change the behavior to match posix lex more closely.
 }
 %%
 ...
+```
+
+
+### LexCompatibility
+As a shortcut the posix compatibility settings can also be enabled using the `compatible_with` option.
+
+```
+%grmtools {
+    compatible_with: LexCompatibility::Posix,
+}
 ```

@@ -29,7 +29,8 @@ use std::{
 use wincode::SchemaWrite;
 
 use crate::{
-    DefaultLexerTypes, LRNonStreamingLexer, LexFlags, LexerDef, UNSPECIFIED_LEX_FLAGS,
+    DefaultLexerTypes, LRNonStreamingLexer, LexCompatibility, LexFlags, LexerDef,
+    UNSPECIFIED_LEX_FLAGS,
     codegen::{LexerBuildEnvArgs, LexerSrcEnv, LexerSrcEnvError},
 };
 
@@ -155,6 +156,7 @@ where
     warnings_are_errors: Option<bool>,
     show_warnings: Option<bool>,
     lex_flags: LexFlags,
+    compat_mode: Option<LexCompatibility>,
     #[cfg(test)]
     inspect_lexerkind_cb: Option<Box<dyn Fn(&LexerKind) -> Result<(), Box<dyn Error>>>>,
 }
@@ -220,6 +222,7 @@ where
             warnings_are_errors: None,
             show_warnings: None,
             lex_flags: UNSPECIFIED_LEX_FLAGS,
+            compat_mode: None,
             #[cfg(test)]
             inspect_lexerkind_cb: None,
         }
@@ -406,7 +409,8 @@ where
             .mod_name(self.mod_name.map(|s| s.to_string()))
             .lexerkind(self.lexerkind)
             .visibility(self.visibility)
-            .lex_flags(self.lex_flags);
+            .lex_flags(self.lex_flags)
+            .compatible_with(self.compat_mode);
         let mut build_env = LexerSrcEnv::<LexerTypesT>::new(
             &lex_src,
             Some(lexerp),
