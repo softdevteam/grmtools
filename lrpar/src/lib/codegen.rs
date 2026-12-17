@@ -41,7 +41,9 @@ use cfgrammar::{
     },
 };
 
-use lrtable::{Minimiser, StateGraph, StateTable, StateTableError, from_yacc};
+use lrtable::{
+    LRTable, Minimiser, StateGraph, StateTable, StateTableError, from_yacc, statetable::Conflicts,
+};
 use proc_macro2::{Literal, TokenStream};
 use quote::{ToTokens, TokenStreamExt, format_ident, quote};
 use syn::{Generics, parse_quote};
@@ -238,8 +240,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
     grm: YaccGrammar<LexerTypesT::StorageT>,
-    stable: StateTable<LexerTypesT::StorageT>,
-    sgraph: StateGraph<LexerTypesT::StorageT>,
+    lrtable: LRTable<LexerTypesT::StorageT>,
     timestamp: String,
 }
 
@@ -250,8 +251,7 @@ where
     usize: num_traits::AsPrimitive<LexerTypesT::StorageT>,
 {
     pub grm: YaccGrammar<LexerTypesT::StorageT>,
-    pub stable: StateTable<LexerTypesT::StorageT>,
-    pub sgraph: StateGraph<LexerTypesT::StorageT>,
+    pub lrtable: LRTable<LexerTypesT::StorageT>,
 }
 
 impl<'a> ParserBuildEnvArgs<'a> {
@@ -712,11 +712,10 @@ where
         let grm = YaccGrammar::<LexerTypesT::StorageT>::new_from_ast_with_validity_info(
             &self.ast_with_validity_info,
         )?;
-        let (sgraph, stable) = from_yacc(&grm, Minimiser::Pager)?;
+        let lrtable = from_yacc(&grm, Minimiser::Pager)?;
         Ok(ParserCodegen {
             grm,
-            stable,
-            sgraph,
+            lrtable,
             timestamp: timestamp.to_string(),
         })
     }
@@ -746,19 +745,22 @@ where
     }
 
     pub(crate) fn stable(&self) -> &StateTable<LexerTypesT::StorageT> {
-        &self.stable
+        &self.lrtable.stable
     }
 
     pub(crate) fn sgraph(&self) -> &StateGraph<LexerTypesT::StorageT> {
-        &self.sgraph
+        &self.lrtable.sgraph
+    }
+
+    pub(crate) fn conflicts(&self) -> &Conflicts<LexerTypesT::StorageT> {
+        &self.lrtable.conflicts
     }
 
     /// Takes ownership of self, and returns the `YaccGrammar` it's state graph and table.
     pub fn finish(self) -> ParserCodegenBundle<LexerTypesT> {
         ParserCodegenBundle {
             grm: self.grm,
-            sgraph: self.sgraph,
-            stable: self.stable,
+            lrtable: self.lrtable,
         }
     }
 
@@ -1533,8 +1535,11 @@ pub(crate) fn make_generics(parse_generics: Option<&str>) -> Result<Generics, Co
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::codegen::{ParserBuildEnvArgs, ParserSrcEnv};
     use crate::test_utils::{FindSpan as _, TestLexerTypes};
     use cfgrammar::header::HeaderErrorKind;
+    use std::collections::HashSet;
+
     #[test]
     fn test_unused_header_entry() {
         let src = r#"
@@ -1636,5 +1641,61 @@ mod test {
             .copied()
             .collect::<HashSet<_>>();
         assert_eq!(expected_unregistered, unregistered_prefixes);
+    }
+
+    #[test]
+    fn test_conflict_determinism() {
+        let yacc_src = r#"
+        %grmtools{
+            yacckind: Original(YaccOriginalActionKind::NoAction)
+        }
+        %start A
+        %%
+        A : 'a' 'b' | 'a' 'c' | 'a' 'd' | 'a' 'e' | B 'b' | B 'c' | B 'd' | B 'e';
+        B : 'a' | C | D | E | F | G | H | I | J | K | L | M | N | O | P
+        | Q | R | S | T | U | V | W | X | Y | Z;
+        C : 'a';
+        D : 'a';
+        E : 'a';
+        F : 'a';
+        G : 'a';
+        H : 'a';
+        I : 'a';
+        J : 'a';
+        K : 'a';
+        L : 'a';
+        M : 'a';
+        N : 'a';
+        O : 'a';
+        P : 'a';
+        Q : 'a';
+        R : 'a';
+        S : 'a';
+        T : 'a';
+        U : 'a';
+        V : 'a';
+        W : 'a';
+        X : 'a';
+        Y : 'a';
+        Z : 'a';
+"#;
+        let mut outputs = HashSet::new();
+        for _ in 0..10 {
+            // We want to ensure these have different random seeds, so create multiple code generators
+            // instead of just calling generate() multiple times.
+            let build_env = ParserSrcEnv::<TestLexerTypes>::new(
+                yacc_src,
+                None,
+                crate::unstable_api::UnstableApi,
+            )
+            .build_env(
+                ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi)
+                    .mod_name(Some("determinism_test")),
+            )
+            .unwrap();
+            let codegen = build_env.code_generator("timestmamp").unwrap();
+            outputs.insert(codegen.generate(&build_env).unwrap());
+            assert_eq!(outputs.len(), 1);
+        }
     }
 }

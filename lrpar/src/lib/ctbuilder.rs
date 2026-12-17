@@ -29,7 +29,7 @@ use cfgrammar::{
     header::{Header, HeaderError, HeaderErrorKind, Value},
     yacc::{YaccGrammar, YaccKind, ast::ASTWithValidityInfo},
 };
-use lrtable::{StateGraph, StateTable, statetable::Conflicts};
+use lrtable::{LRTable, StateGraph, StateTable, statetable::Conflicts};
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 use wincode::{SchemaRead, SchemaReadOwned, SchemaWrite};
 
@@ -45,6 +45,9 @@ pub(crate) struct CTConflictsError<StorageT: Eq + Hash> {
     #[cfg(test)]
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) stable: StateTable<StorageT>,
+    #[cfg(test)]
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) conflicts: Conflicts<StorageT>,
     pub(crate) phantom: PhantomData<StorageT>,
 }
 
@@ -625,7 +628,7 @@ where
             && let Ok(outc) = read_to_string(outp)
         {
             if outc.contains(&cache) {
-                let ParserCodegenBundle { grm, .. } = code_gen.finish();
+                let ParserCodegenBundle { grm, lrtable, .. } = code_gen.finish();
 
                 return Ok(CTParser {
                     regenerated: false,
@@ -633,7 +636,7 @@ where
                     yacc_grammar: grm,
                     grammar_src: inc,
                     grammar_path: self.grammar_path.unwrap(),
-                    conflicts: None,
+                    lrtable,
                 });
             } else {
                 #[cfg(grmtools_extra_checks)]
@@ -655,9 +658,8 @@ where
         fs::remove_file(outp).ok();
 
         let stable = code_gen.stable();
-        if self.error_on_conflicts
-            && let Some(c) = stable.conflicts()
-        {
+        if self.error_on_conflicts && code_gen.conflicts().has_conflicts() {
+            let c = code_gen.conflicts();
             match (grm.expect(), grm.expectrr()) {
                 (Some(i), Some(j)) if i == c.sr_len() && j == c.rr_len() => (),
                 (Some(i), None) if i == c.sr_len() && 0 == c.rr_len() => (),
@@ -672,12 +674,14 @@ where
                         stable,
                     );
                     #[cfg(test)]
-                    let ParserCodegenBundle { stable, .. } = code_gen.finish();
+                    let lrtable = code_gen.finish().lrtable;
                     return Err(Box::new(CTConflictsError {
                         conflicts_diagnostic,
                         phantom: PhantomData,
                         #[cfg(test)]
-                        stable,
+                        stable: lrtable.stable,
+                        #[cfg(test)]
+                        conflicts: lrtable.conflicts,
                     }));
                 }
             }
@@ -704,24 +708,14 @@ where
             &format!("/* CACHE INFORMATION {} */\n", cache),
             &build_env,
         )?;
-        let ParserCodegenBundle {
-            grm,
-            sgraph,
-            stable,
-            ..
-        } = code_gen.finish();
-        let conflicts = if stable.conflicts().is_some() {
-            Some((sgraph, stable))
-        } else {
-            None
-        };
+        let ParserCodegenBundle { grm, lrtable, .. } = code_gen.finish();
         Ok(CTParser {
             regenerated: true,
             rule_ids,
             yacc_grammar: grm,
             grammar_src: inc,
             grammar_path: self.grammar_path.unwrap(),
-            conflicts,
+            lrtable,
         })
     }
 
@@ -884,14 +878,15 @@ pub fn _reconstitute<
 /// An interface to the result of [CTParserBuilder::build()].
 pub struct CTParser<StorageT = u32>
 where
-    StorageT: Eq + Hash,
+    StorageT: Eq + Hash + PrimInt + Unsigned + 'static,
+    usize: AsPrimitive<StorageT>,
 {
     regenerated: bool,
     rule_ids: HashMap<String, StorageT>,
     yacc_grammar: YaccGrammar<StorageT>,
     grammar_src: String,
     grammar_path: PathBuf,
-    conflicts: Option<(StateGraph<StorageT>, StateTable<StorageT>)>,
+    lrtable: LRTable<StorageT>,
 }
 
 impl<StorageT> CTParser<StorageT>
@@ -916,6 +911,7 @@ where
     ///
     /// **Note: The conflicts feature is currently unstable and may change in the future.**
     #[allow(private_interfaces)]
+    #[deprecated(note = "Use yacc_grammar() and lrtable()")]
     pub fn conflicts(
         &self,
         _: crate::unstable::UnstableApi,
@@ -925,18 +921,22 @@ where
         &StateTable<StorageT>,
         &Conflicts<StorageT>,
     )> {
-        if let Some((sgraph, stable)) = &self.conflicts {
-            return Some((
+        if self.lrtable.conflicts.has_conflicts() {
+            Some((
                 &self.yacc_grammar,
-                sgraph,
-                stable,
-                stable.conflicts().unwrap(),
-            ));
+                &self.lrtable.sgraph,
+                &self.lrtable.stable,
+                &self.lrtable.conflicts,
+            ))
+        } else {
+            None
         }
-        None
     }
 
-    #[doc(hidden)]
+    pub fn lrtable(&self) -> &LRTable<StorageT> {
+        &self.lrtable
+    }
+
     pub fn yacc_grammar(&self) -> &YaccGrammar<StorageT> {
         &self.yacc_grammar
     }
@@ -989,20 +989,20 @@ C : 'a';"
                 .as_bytes(),
         );
 
-        match CTParserBuilder::<TestLexerTypes>::new()
+        let ctparser = CTParserBuilder::<TestLexerTypes>::new()
             .error_on_conflicts(false)
             .yacckind(YaccKind::Original(YaccOriginalActionKind::GenericParseTree))
             .grammar_path(file_path.to_str().unwrap())
             .output_path(file_path.with_extension("ignored"))
             .build()
-            .unwrap()
-            .conflicts(crate::unstable::UnstableApi)
-        {
-            Some((_, _, _, conflicts)) => {
-                assert_eq!(conflicts.sr_len(), 1);
-                assert_eq!(conflicts.rr_len(), 1);
-            }
-            None => panic!("Expected error data"),
+            .unwrap();
+        let conflicts = ctparser.lrtable().conflicts();
+
+        if conflicts.has_conflicts() {
+            assert_eq!(conflicts.sr_len(), 1);
+            assert_eq!(conflicts.rr_len(), 1);
+        } else {
+            panic!("Expected error data");
         }
     }
 
@@ -1030,8 +1030,8 @@ C : 'a';"
             Ok(_) => panic!("Expected error"),
             Err(e) => {
                 let cs = e.downcast_ref::<CTConflictsError<u16>>();
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().rr_len(), 1);
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().sr_len(), 1);
+                assert_eq!(cs.unwrap().conflicts.rr_len(), 1);
+                assert_eq!(cs.unwrap().conflicts.sr_len(), 1);
             }
         }
     }
@@ -1060,8 +1060,8 @@ B: 'a';"
             Ok(_) => panic!("Expected error"),
             Err(e) => {
                 let cs = e.downcast_ref::<CTConflictsError<u16>>();
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().rr_len(), 0);
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().sr_len(), 1);
+                assert_eq!(cs.unwrap().conflicts.rr_len(), 0);
+                assert_eq!(cs.unwrap().conflicts.sr_len(), 1);
             }
         }
     }
@@ -1092,8 +1092,8 @@ C : 'a';"
             Ok(_) => panic!("Expected error"),
             Err(e) => {
                 let cs = e.downcast_ref::<CTConflictsError<u16>>();
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().rr_len(), 1);
-                assert_eq!(cs.unwrap().stable.conflicts().unwrap().sr_len(), 1);
+                assert_eq!(cs.unwrap().conflicts.rr_len(), 1);
+                assert_eq!(cs.unwrap().conflicts.sr_len(), 1);
             }
         }
     }

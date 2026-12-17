@@ -22,7 +22,7 @@ mod test_utils;
 
 pub use crate::{
     stategraph::StateGraph,
-    statetable::{Action, StateTable, StateTableError, StateTableErrorKind},
+    statetable::{Action, Conflicts, StateTable, StateTableError, StateTableErrorKind},
 };
 use cfgrammar::yacc::YaccGrammar;
 
@@ -73,15 +73,41 @@ pub enum Minimiser {
 pub fn from_yacc<StorageT: 'static + Hash + PrimInt + Unsigned>(
     grm: &YaccGrammar<StorageT>,
     m: Minimiser,
-) -> Result<(StateGraph<StorageT>, StateTable<StorageT>), StateTableError<StorageT>>
+) -> Result<LRTable<StorageT>, StateTableError<StorageT>>
 where
     usize: AsPrimitive<StorageT>,
 {
     match m {
         Minimiser::Pager => {
-            let sg = pager::pager_stategraph(grm);
-            let st = StateTable::new(grm, &sg)?;
-            Ok((sg, st))
+            let sgraph: StateGraph<StorageT> = pager::pager_stategraph(grm);
+            let (stable, conflicts) = StateTable::build_table(grm, &sgraph)?;
+            Ok(LRTable {
+                sgraph,
+                stable,
+                conflicts,
+            })
         }
+    }
+}
+
+#[non_exhaustive]
+pub struct LRTable<StorageT>
+where
+    StorageT: 'static + Hash + PrimInt + Unsigned,
+    usize: AsPrimitive<StorageT>,
+{
+    pub sgraph: StateGraph<StorageT>,
+    pub stable: StateTable<StorageT>,
+    pub conflicts: Conflicts<StorageT>,
+}
+
+impl<StorageT> LRTable<StorageT>
+where
+    StorageT: 'static + Hash + PrimInt + Unsigned,
+    usize: AsPrimitive<StorageT>,
+{
+    /// Return a struct containing all conflicts.
+    pub fn conflicts(&self) -> &Conflicts<StorageT> {
+        &self.conflicts
     }
 }
