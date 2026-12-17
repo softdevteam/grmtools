@@ -657,6 +657,8 @@ where
         let outs = code_gen
             .generate(&build_env)
             .map_err(|e| ErrorString(e.to_string()))?;
+        let _ = build_env.finish();
+        let _ = code_gen.finish();
         // If the file we're about to write out already exists with the same contents, then we
         // don't overwrite it (since that will force a recompile of the file, and relinking of the
         // binary etc).
