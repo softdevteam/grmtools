@@ -60,7 +60,19 @@ There are several major differences between Lex and grmtools:
    differences listed above.
 
 * Lex treats lines in the rules section beginning with whitespace as code to be copied verbatim
-  into the generated lexer source.  Grmtools lex does not support these and produces an error. 
+  into the generated lexer source.  Grmtools lex does not support these and produces an error.
+  Setting the `ignore_verbatim_code` flag can disable this error.
+
+## Compatibility modes
+
+Setting a compatibility mode using [compatible_with](lexextensions.md#LexCompatibility) enables options which increase
+compatibility with various lex implementations.
+
+## LexCompatibility
+ * `LexCompatibility::Grmtools`
+ <p>The default mode with differences described above.</p>
+ * `LexCompatibility::Posix`
+ <p>Enables `posix_escapes`, and `ignore_verbatim_code`, disables `dot_matches_new_line`.</p>
 
 ## LexerKinds
 

@@ -1,0 +1,27 @@
+name: Test octal flag via builder.
+yacckind: Original(YaccOriginalActionKind::NoAction)
+grammar: |
+    %grmtools {
+        test_files: ["*.posix_input"],
+    }
+    %start Start 
+    %%
+    Start: Lines;
+    Lines: Line | Line Lines;
+    Line: 'Any' 'Newline';
+
+lexer: |
+    %grmtools {
+        compatible_with: Posix,
+    }
+    %%
+     // test that `ignore_verbatim_code` is enabled and `dot_matches_new_line` is not.
+     // We should test `posix_escapes` too, but that is a little harder to test.
+    .* 'Any'
+    \n 'Newline'
+
+extra_files:
+  test.posix_input: |
+    input
+    contains
+    newline

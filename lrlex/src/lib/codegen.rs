@@ -19,8 +19,8 @@ use cfgrammar::header::{
 use lrpar::LexerTypes;
 
 use crate::{
-    DEFAULT_LEX_FLAGS, LRNonStreamingLexerDef, LexBuildError, LexFlags, LexerDef, LexerKind,
-    Visibility,
+    DEFAULT_LEX_FLAGS, LRNonStreamingLexerDef, LexBuildError, LexCompatibility, LexFlags, LexerDef,
+    LexerKind, POSIX_LEX_FLAGS, UNSPECIFIED_LEX_FLAGS, Visibility,
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, TokenStreamExt, format_ident, quote};
@@ -77,6 +77,7 @@ where
 
 /// Arguments that may be specified when construcing a [LexerBuildEnv]
 pub struct LexerBuildEnvArgs {
+    compat_mode: Option<LexCompatibility>,
     mod_name: Option<String>,
     lexerkind: Option<LexerKind>,
     lex_flags: LexFlags,
@@ -91,9 +92,10 @@ impl LexerBuildEnvArgs {
     /// Constructs a new argument builder for the build environment.
     pub fn new() -> Self {
         Self {
+            compat_mode: None,
             mod_name: None,
             lexerkind: None,
-            lex_flags: DEFAULT_LEX_FLAGS,
+            lex_flags: UNSPECIFIED_LEX_FLAGS,
             visibility: Visibility::Private,
             warnings_are_errors: None,
             warnings_are_errors_default: true,
@@ -123,6 +125,12 @@ impl LexerBuildEnvArgs {
     /// Sets the lex flags.
     pub fn lex_flags(mut self, lex_flags: LexFlags) -> Self {
         self.lex_flags = lex_flags;
+        self
+    }
+
+    /// Sets the compatibility mode.
+    pub fn compatible_with(mut self, mode: Option<LexCompatibility>) -> Self {
+        self.compat_mode = mode;
         self
     }
 }
@@ -247,32 +255,21 @@ where
             })
     }
 
-    fn merge_lex_flags(
+    fn merge_lex_flags_from_header(
         &self,
         lex_flags: &mut LexFlags,
         header: &Header,
+        compat_mode: Option<LexCompatibility>,
     ) -> Result<(), Vec<LexerSrcEnvError>> {
         macro_rules! cvt_bool {
             ($key:literal,$field:ident,$errs:ident) => {
                 if let Some(header_value) = header.get($key) {
-                    if lex_flags.$field.is_some() {
-                        $errs.push(
-                            HeaderError {
-                                kind: HeaderErrorKind::ConflictingEntry(
-                                    "Already specified by builder",
-                                ),
-                                locations: vec![header_value.0],
-                            }
-                            .into(),
-                        );
-                    } else {
-                        match header_value.try_into() {
-                            Ok(flag) => {
-                                lex_flags.$field = Some(flag);
-                            }
-                            Err(e) => {
-                                $errs.push(e.into());
-                            }
+                    match header_value.try_into() {
+                        Ok(flag) => {
+                            lex_flags.$field = Some(flag);
+                        }
+                        Err(e) => {
+                            $errs.push(e.into());
                         }
                     }
                 }
@@ -282,32 +279,34 @@ where
         macro_rules! cvt_num {
             ($key:literal,$field:ident,$typ:ty,$errs:ident) => {
                 if let Some(header_value) = header.get($key) {
-                    if lex_flags.$field.is_some() {
-                        $errs.push(
-                            HeaderError {
-                                kind: HeaderErrorKind::ConflictingEntry(
-                                    "Already specified by builder",
-                                ),
-                                locations: vec![header_value.0],
-                            }
-                            .into(),
-                        );
-                    } else {
-                        let val: Result<$typ, HeaderError> = header_value.try_into();
-                        match val {
-                            Ok(num) => {
-                                lex_flags.$field = Some(num);
-                            }
-                            Err(e) => {
-                                $errs.push(e.into());
-                            }
+                    let val: Result<$typ, HeaderError> = header_value.try_into();
+                    match val {
+                        Ok(num) => {
+                            lex_flags.$field = Some(num);
+                        }
+                        Err(e) => {
+                            $errs.push(e.into());
                         }
                     }
                 }
             };
         }
-
         let mut errs = Vec::new();
+        let compat_mode = compat_mode.or_else(|| {
+            if let Some(HeaderValue(_, val)) = header.get("lrlex.compatible_with") {
+                LexCompatibility::try_from(val)
+                    .map_err(|e| errs.push(LexerSrcEnvError::HeaderError(e)))
+                    .ok()
+            } else {
+                None
+            }
+        });
+        let compat_flags = match compat_mode {
+            Some(LexCompatibility::Posix) => POSIX_LEX_FLAGS,
+            Some(LexCompatibility::Grmtools) | None => DEFAULT_LEX_FLAGS,
+        };
+
+        merge_lex_flags(&compat_flags, lex_flags);
         cvt_bool!(
             "lrlex.allow_wholeline_comments",
             allow_wholeline_comments,
@@ -341,7 +340,7 @@ where
     {
         let mut errs = Vec::new();
         let (header, _) = self.parse_header()?;
-        self.merge_lex_flags(&mut args.lex_flags, &header)
+        self.merge_lex_flags_from_header(&mut args.lex_flags, &header, args.compat_mode)
             .map_err(|es| errs.extend(es))
             .ok();
         let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
@@ -811,4 +810,26 @@ impl<A: ToTokens, B: ToTokens> ToTokens for QuoteTuple<(A, B)> {
         let (a, b) = &self.0;
         tokens.append_all(quote!((#a, #b)));
     }
+}
+
+fn merge_lex_flags(src: &LexFlags, dest: &mut LexFlags) {
+    macro_rules! merge_field {
+        ($field:ident) => {
+            dest.$field = dest.$field.or(src.$field)
+        };
+    }
+
+    merge_field!(allow_wholeline_comments);
+    merge_field!(posix_escapes);
+    merge_field!(ignore_verbatim_code);
+    merge_field!(dot_matches_new_line);
+    merge_field!(multi_line);
+    merge_field!(octal);
+    merge_field!(swap_greed);
+    merge_field!(ignore_whitespace);
+    merge_field!(unicode);
+    merge_field!(case_insensitive);
+    merge_field!(size_limit);
+    merge_field!(dfa_size_limit);
+    merge_field!(nest_limit);
 }
