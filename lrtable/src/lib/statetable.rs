@@ -129,6 +129,11 @@ where
 #[non_exhaustive]
 pub enum StateTableErrorKind<StorageT> {
     AcceptReduceConflict(Option<PIdx<StorageT>>),
+    /// A cycle of reductions can execute indefinitely without consuming input.
+    ReduceCycle {
+        lookahead: TIdx<StorageT>,
+        cycle: Vec<(StIdx<StorageT>, PIdx<StorageT>)>,
+    },
 }
 
 /// Any error from the Yacc parser returns an instance of this struct.
@@ -141,10 +146,16 @@ pub struct StateTableError<StorageT> {
 
 impl<StorageT: Debug> Error for StateTableError<StorageT> {}
 
-impl<StorageT> fmt::Display for StateTableError<StorageT> {
+impl<StorageT> fmt::Display for StateTableError<StorageT>
+where
+    StorageT: Debug,
+{
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let s = match self.kind {
+        let s = match &self.kind {
             StateTableErrorKind::AcceptReduceConflict(_) => "Accept/reduce conflict",
+            StateTableErrorKind::ReduceCycle { lookahead, cycle } => {
+                &format!("Reduce cycle: {cycle:?} lookahead: {lookahead:?}")
+            }
         };
         write!(f, "{}", s)
     }
@@ -324,7 +335,17 @@ where
             }
         }
         assert!(final_state.is_some());
-
+        let states_len = usize::from(sg.all_states_len());
+        let reachable = reachable_states(grm, &actions, &gotos, states_len, sg.start_state());
+        if let Some((lookahead, cycle)) =
+            find_empty_reduce_cycle(grm, &actions, &gotos, states_len, &reachable)
+        {
+            let pidx = cycle[0].1;
+            return Err(StateTableError {
+                kind: StateTableErrorKind::ReduceCycle { lookahead, cycle },
+                pidx,
+            });
+        }
         let mut nt_depth = HashMap::new();
         let mut core_reduces = Vob::<u64>::from_elem_with_storage_type(
             false,
@@ -614,6 +635,165 @@ fn resolve_shift_reduce<StorageT: 'static + Hash + PrimInt + Unsigned>(
             }
         }
     }
+}
+
+fn find_empty_reduce_cycle<StorageT: 'static + Hash + PrimInt + Unsigned>(
+    grm: &YaccGrammar<StorageT>,
+    actions: &[usize],
+    gotos: &[usize],
+    states_len: usize,
+    reachable: &[bool],
+) -> Option<(TIdx<StorageT>, Vec<(StIdx<StorageT>, PIdx<StorageT>)>)>
+where
+    usize: AsPrimitive<StorageT>,
+{
+    let tokens_len = usize::from(grm.tokens_len());
+    let rules_len = usize::from(grm.rules_len());
+
+    // Skip work entirely when no reachable ε-reduction exists on a token.
+    let mut empty_tokens = Vec::new();
+    let mut seen_tok = vec![false; tokens_len];
+    for s in 0..states_len {
+        if !reachable[s] {
+            continue;
+        }
+        for t in 0..tokens_len {
+            if seen_tok[t] {
+                continue;
+            }
+            if let Action::Reduce(pidx) =
+                StateTable::<StorageT>::decode(actions[s * tokens_len + t])
+                && grm.prod(pidx).is_empty()
+            {
+                let r = usize::from(grm.prod_to_rule(pidx));
+                if gotos[s * rules_len + r] != 0 {
+                    seen_tok[t] = true;
+                    empty_tokens.push(t);
+                }
+            }
+        }
+    }
+
+    let mut visited = vec![0usize; states_len];
+    let mut path = Vec::new();
+    let mut stamp = 0usize;
+
+    let step = |s: usize, t: usize| -> Option<(PIdx<StorageT>, usize)> {
+        if !reachable[s] {
+            return None;
+        }
+        match StateTable::<StorageT>::decode(actions[s * tokens_len + t]) {
+            Action::Reduce(pidx) if grm.prod(pidx).is_empty() => {
+                let r = usize::from(grm.prod_to_rule(pidx));
+                let g = gotos[s * rules_len + r];
+                (g != 0).then_some((pidx, g - 1))
+            }
+            _ => None,
+        }
+    };
+
+    for t in empty_tokens {
+        stamp += 2;
+        let visiting = stamp - 1;
+        let done = stamp;
+
+        for start in 0..states_len {
+            if !reachable[start] || visited[start] >= visiting {
+                continue;
+            }
+            let mut curr = start;
+            while let Some((_, next)) = step(curr, t) {
+                if visited[curr] == visiting {
+                    let mut cycle = Vec::new();
+                    let mut c = curr;
+                    loop {
+                        let (pidx, nxt) = step(c, t).unwrap();
+                        cycle.push((StIdx(c.as_()), pidx));
+                        c = nxt;
+                        if c == curr {
+                            break;
+                        }
+                    }
+                    return Some((TIdx(t.as_()), cycle));
+                }
+                if visited[curr] == done {
+                    break;
+                }
+                visited[curr] = visiting;
+                path.push(curr);
+                curr = next;
+            }
+            for n in path.drain(..) {
+                visited[n] = done;
+            }
+        }
+    }
+    None
+}
+
+fn reachable_states<StorageT: 'static + Hash + PrimInt + Unsigned>(
+    grm: &YaccGrammar<StorageT>,
+    actions: &[usize],
+    gotos: &[usize],
+    states_len: usize,
+    start_state: StIdx<StorageT>,
+) -> Vec<bool>
+where
+    usize: AsPrimitive<StorageT>,
+{
+    let start_state = usize::from(start_state);
+    let tokens_len = usize::from(grm.tokens_len());
+    let rules_len = usize::from(grm.rules_len());
+
+    let mut reachable = vec![false; states_len];
+    let mut productive = vec![false; rules_len];
+    let mut waiters: Vec<Vec<usize>> = vec![Vec::new(); rules_len];
+
+    reachable[start_state] = true;
+    let mut worklist = vec![start_state];
+
+    while let Some(st) = worklist.pop() {
+        for t in 0..tokens_len {
+            match StateTable::<StorageT>::decode(actions[st * tokens_len + t]) {
+                Action::Shift(ns) => {
+                    let ns = usize::from(ns);
+                    if !reachable[ns] {
+                        reachable[ns] = true;
+                        worklist.push(ns);
+                    }
+                }
+                Action::Reduce(pidx) => {
+                    let r = usize::from(grm.prod_to_rule(pidx));
+                    if !productive[r] {
+                        productive[r] = true;
+                        for ns in waiters[r].drain(..) {
+                            if !reachable[ns] {
+                                reachable[ns] = true;
+                                worklist.push(ns);
+                            }
+                        }
+                    }
+                }
+                Action::Accept | Action::Error => {}
+            }
+        }
+        for r in 0..rules_len {
+            let g = gotos[st * rules_len + r];
+            if g != 0 {
+                let ns = g - 1;
+                if productive[r] {
+                    if !reachable[ns] {
+                        reachable[ns] = true;
+                        worklist.push(ns);
+                    }
+                } else {
+                    waiters[r].push(ns);
+                }
+            }
+        }
+    }
+
+    reachable
 }
 
 #[cfg(test)]
@@ -1129,6 +1309,74 @@ T: S | ;";
                 }
             }
             Err(e) => panic!("Incorrect error returned {:?}", e),
+        }
+    }
+
+    #[test]
+    fn reduce_cycle_issue_290_part1() {
+        for (src_index, src) in [
+            r"
+%start Start
+%%
+Start: Bar;
+Foo: 'a' | ;
+Bar: Foo | Foo Bar;
+",
+            r"
+%start Start
+%%
+Start: Bar;
+Foo: 'a' | ;
+Bar: Foo | Foo Baz;
+Baz: Foo | Foo Bar;
+",
+            r"%start Start
+%left 'b'
+%left 'a' 'c'
+%%
+Start: Bar;
+Foo: 'a' | %prec 'b';
+Bar: Foo Bar | 'b' | 'c';
+",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let grm = YaccGrammar::new(YaccKind::Original(YaccOriginalActionKind::NoAction), src)
+                .unwrap();
+            let sg = pager_stategraph(&grm);
+            match StateTable::new(&grm, &sg) {
+                Err(StateTableError {
+                    kind: StateTableErrorKind::ReduceCycle { cycle, .. },
+                    ..
+                }) => assert!(!cycle.is_empty()),
+                _ => panic!("Expected ReduceCycle {src_index}"),
+            }
+        }
+    }
+
+    #[test]
+    fn reduce_cycle_issue_290_part2() {
+        for (src_index, src) in [r"
+%start Start
+%%
+B: A;
+Start: 'x' A;
+A: B | 'a';
+"]
+        .iter()
+        .enumerate()
+        {
+            let grm = YaccGrammar::new(YaccKind::Original(YaccOriginalActionKind::NoAction), src)
+                .unwrap();
+            let sg = pager_stategraph(&grm);
+            match StateTable::new(&grm, &sg) {
+                Err(StateTableError {
+                    kind: StateTableErrorKind::ReduceCycle { cycle, .. },
+                    ..
+                }) => assert!(!cycle.is_empty()),
+                _ => panic!("Expected ReduceCycle {src_index}"),
+            }
         }
     }
 }
