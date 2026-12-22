@@ -538,75 +538,78 @@ where
                 return Err(errs);
             }
         };
-        let ast_with_validity_info = self
+        if let Ok(ast_with_validity_info) = self
             .resolve_ast_with_validity_info(args.ast_with_validity_info, &header)
             .map_err(|e| errs.push(e))
-            .ok()
-            .unwrap();
-        let warnings_are_errors = args.warnings_are_errors.unwrap_or_else(|| {
-            if let Some((_, val)) = ast_with_validity_info.header_value_get(
-                "lrpar.warnings_are_errors",
-                cfgrammar::unstable_api::UnstableApi,
-            ) {
-                bool::try_from(val)
-                    .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
-                    .ok()
-                    .unwrap_or(args.warnings_are_errors_default)
-            } else {
-                args.warnings_are_errors_default
+        {
+            let warnings_are_errors = args.warnings_are_errors.unwrap_or_else(|| {
+                if let Some((_, val)) = ast_with_validity_info.header_value_get(
+                    "lrpar.warnings_are_errors",
+                    cfgrammar::unstable_api::UnstableApi,
+                ) {
+                    bool::try_from(val)
+                        .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
+                        .ok()
+                        .unwrap_or(args.warnings_are_errors_default)
+                } else {
+                    args.warnings_are_errors_default
+                }
+            });
+            let show_warnings = args.show_warnings.unwrap_or_else(|| {
+                if let Some((_, val)) = ast_with_validity_info
+                    .header_value_get("lrpar.show_warnings", cfgrammar::unstable_api::UnstableApi)
+                {
+                    bool::try_from(val)
+                        .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
+                        .ok()
+                        .unwrap_or(args.show_warnings_default)
+                } else {
+                    args.show_warnings_default
+                }
+            });
+            if warnings_are_errors && !ast_with_validity_info.ast().warnings().is_empty() {
+                errs.extend(
+                    ast_with_validity_info
+                        .ast()
+                        .warnings()
+                        .iter()
+                        .map(|w| ParserSrcEnvError::YaccGrammarWarning(w.clone())),
+                )
             }
-        });
-        let show_warnings = args.show_warnings.unwrap_or_else(|| {
-            if let Some((_, val)) = ast_with_validity_info
-                .header_value_get("lrpar.show_warnings", cfgrammar::unstable_api::UnstableApi)
-            {
-                bool::try_from(val)
-                    .map_err(|e| errs.push(ParserSrcEnvError::HeaderError(e)))
-                    .ok()
-                    .unwrap_or(args.show_warnings_default)
-            } else {
-                args.show_warnings_default
+            self.check_unused_grmtools_header_values(&ast_with_validity_info)
+                .map_err(|es| errs.extend(es))
+                .ok();
+            let recoverer = self
+                .resolve_recoverer(&header)
+                .map_err(|e| errs.push(e))
+                .ok();
+            let serialisation_format = self
+                .resolve_serialisation_format(&header)
+                .map_err(|e| errs.push(e))
+                .ok();
+            let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
+            if !errs.is_empty() {
+                return Err(errs);
             }
-        });
-        if warnings_are_errors && !ast_with_validity_info.ast().warnings().is_empty() {
-            errs.extend(
-                ast_with_validity_info
-                    .ast()
-                    .warnings()
-                    .iter()
-                    .map(|w| ParserSrcEnvError::YaccGrammarWarning(w.clone())),
-            )
+            let mut build_env = ParserBuildEnv {
+                ast_with_validity_info,
+                cache_args: args,
+                registered_prefixes: HashSet::new(),
+                recoverer: recoverer.expect("unreachable"),
+                serialisation_format: serialisation_format.expect("unreachable"),
+                mod_name: mod_name.expect("unreachable"),
+                grammar_path: self.grammar_path_cache_entry,
+                show_warnings,
+                warnings_are_errors,
+                phantom_storaget: PhantomData,
+            };
+            build_env.register_prefix("cfgrammar").expect("unreachable");
+            build_env.register_prefix("lrpar").expect("unreachable");
+            Ok(build_env)
+        } else {
+            assert!(!errs.is_empty());
+            Err(errs)
         }
-        self.check_unused_grmtools_header_values(&ast_with_validity_info)
-            .map_err(|es| errs.extend(es))
-            .ok();
-        let recoverer = self
-            .resolve_recoverer(&header)
-            .map_err(|e| errs.push(e))
-            .ok();
-        let serialisation_format = self
-            .resolve_serialisation_format(&header)
-            .map_err(|e| errs.push(e))
-            .ok();
-        let mod_name = self.resolve_mod_name(&args).map_err(|e| errs.push(e)).ok();
-        if !errs.is_empty() {
-            return Err(errs);
-        }
-        let mut build_env = ParserBuildEnv {
-            ast_with_validity_info,
-            cache_args: args,
-            registered_prefixes: HashSet::new(),
-            recoverer: recoverer.expect("unreachable"),
-            serialisation_format: serialisation_format.expect("unreachable"),
-            mod_name: mod_name.expect("unreachable"),
-            grammar_path: self.grammar_path_cache_entry,
-            show_warnings,
-            warnings_are_errors,
-            phantom_storaget: PhantomData,
-        };
-        build_env.register_prefix("cfgrammar").expect("unreachable");
-        build_env.register_prefix("lrpar").expect("unreachable");
-        Ok(build_env)
     }
 }
 
@@ -1696,6 +1699,25 @@ mod test {
             let codegen = build_env.code_generator("timestmamp").unwrap();
             outputs.insert(codegen.generate(&build_env).unwrap());
             assert_eq!(outputs.len(), 1);
+        }
+    }
+
+    #[test]
+    fn test_missing_yacckind_error() {
+        let yacc_src = r#"
+        %start A
+        %%
+        Start: ;
+        "#;
+
+        match ParserSrcEnv::<TestLexerTypes>::new(yacc_src, None, crate::unstable_api::UnstableApi)
+            .build_env(
+                ParserBuildEnvArgs::new(crate::unstable_api::UnstableApi)
+                    .mod_name(Some("codgen_test")),
+            ) {
+            Ok(_) => panic!("Expected missing yacckind error, got Ok()"),
+            Err(e) if e.contains(&ParserSrcEnvError::MissingYaccKind) => (),
+            Err(e) => panic!("Unexpected error missing yacckind, got {:?}", e),
         }
     }
 }
