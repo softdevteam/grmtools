@@ -83,9 +83,7 @@ fn lex(s: &str) -> LRNonStreamingLexer<'_, '_, DefaultLexerTypes<u8>> {
             }
             _ => {
                 let old_i = i;
-                while let Some('0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9') =
-                    s[i..].chars().next()
-                {
+                while let Some('0'..='9') = s[i..].chars().next() {
                     i += 1;
                 }
                 if i > old_i {
