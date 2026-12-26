@@ -44,4 +44,4 @@ unicode-width.workspace = true
 web-time = "1.1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-tempfile = "3.0"
+tempfile = "3.27"
