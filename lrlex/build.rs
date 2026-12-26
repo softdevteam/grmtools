@@ -1,5 +1,10 @@
-use vergen::EmitBuilder;
+use vergen::{Build, Emitter};
 
 fn main() {
-    EmitBuilder::builder().build_timestamp().emit().unwrap();
+    let build = Build::builder().build_timestamp(true).build();
+    Emitter::default()
+        .add_instructions(&build)
+        .unwrap()
+        .emit()
+        .unwrap();
 }
