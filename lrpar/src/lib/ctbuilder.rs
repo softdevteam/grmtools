@@ -1171,7 +1171,7 @@ A : 'a';"
                     "#
                 .to_string()
             };
-            let out_dir = std::env::var("OUT_DIR").unwrap();
+            let out_dir = env!("OUT_DIR");
             let y_path = format!("{out_dir}/recoverykind_test_{i}.y");
             let y_out_path = format!("{y_path}.rs");
             std::fs::File::create(y_path.clone()).unwrap();
