@@ -186,7 +186,7 @@ const REDUCE: usize = 2;
 const ACCEPT: usize = 3;
 const ERROR: usize = 0;
 
-impl<StorageT: 'static + Hash + PrimInt + Unsigned> StateTable<StorageT>
+impl<StorageT: 'static + Debug + Hash + PrimInt + Unsigned> StateTable<StorageT>
 where
     usize: AsPrimitive<StorageT>,
 {
@@ -558,7 +558,7 @@ where
     }
 }
 
-fn resolve_shift_reduce<StorageT: 'static + Hash + PrimInt + Unsigned>(
+fn resolve_shift_reduce<StorageT: 'static + Debug + Hash + PrimInt + Unsigned>(
     grm: &YaccGrammar<StorageT>,
     actions: &mut [usize],
     off: usize,
