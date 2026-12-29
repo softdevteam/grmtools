@@ -15,7 +15,7 @@ lrlex = { path = "../../lrlex" }
 lrpar = { path = "../", features = ["_unstable_api"] }
 glob.workspace = true
 yaml-rust2.workspace = true
-cfg_aliases = "0.2.1"
+cfg_aliases = "0.2.2"
 
 [dependencies]
 cfgrammar = { path = "../../cfgrammar" }
@@ -28,7 +28,7 @@ yaml-rust2.workspace = true
 cttests_macro = { path = "../cttests_macro" }
 
 [target.'cfg(all(target_arch = "wasm32", target_os="unknown", target_vendor="unknown"))'.dependencies]
-wasm-bindgen = {version = "0.2.100", default-features = false}
+wasm-bindgen = {version = "0.2.131", default-features = false}
 
 [target.'cfg(all(target_arch = "wasm32", target_os="unknown", target_vendor="unknown"))'.dev-dependencies]
-wasm-bindgen-test = "0.3.50"
+wasm-bindgen-test = "0.3.81"

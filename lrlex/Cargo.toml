@@ -21,7 +21,7 @@ _unstable_api = []
 _unsealed_unstable_traits = ["_unstable_api"]
 
 [build-dependencies]
-vergen = { version = "8", default-features = false, features = ["build"] }
+vergen = { version = "10", default-features = false, features = ["build"] }
 
 [dependencies]
 cfgrammar = { path = "../cfgrammar", version = "0.15" }
