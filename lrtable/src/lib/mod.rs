@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 #![deny(unreachable_pub)]
 
-use std::{hash::Hash, mem::size_of};
+use std::{fmt::Debug, hash::Hash, mem::size_of};
 
 use num_traits::{AsPrimitive, PrimInt, Unsigned};
 #[cfg(feature = "serde")]
@@ -70,7 +70,7 @@ pub enum Minimiser {
     Pager,
 }
 
-pub fn from_yacc<StorageT: 'static + Hash + PrimInt + Unsigned>(
+pub fn from_yacc<StorageT: 'static + Debug + Hash + PrimInt + Unsigned>(
     grm: &YaccGrammar<StorageT>,
     m: Minimiser,
 ) -> Result<LRTable<StorageT>, StateTableError<StorageT>>
