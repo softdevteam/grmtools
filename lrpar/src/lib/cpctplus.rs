@@ -35,6 +35,10 @@ enum Repair<StorageT> {
     Shift,
 }
 
+pub(crate) struct RecoveryLimits {
+    pub(crate) finish_by: Instant,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum RepairMerge<StorageT> {
     Repair(Repair<StorageT>),
@@ -148,7 +152,7 @@ where
 {
     fn recover(
         &self,
-        finish_by: Instant,
+        limits: &mut RecoveryLimits,
         parser: &Parser<StorageT, LexerTypesT, ActionT, ParamT>,
         in_laidx: usize,
         in_pstack: &mut Vec<StIdx<StorageT>>,
@@ -187,7 +191,7 @@ where
             |explore_all, n, nbrs| {
                 // Calculate n's neighbours.
 
-                if Instant::now() >= finish_by {
+                if Instant::now() >= limits.finish_by {
                     return false;
                 }
 
@@ -249,14 +253,14 @@ where
             return (in_laidx, vec![]);
         }
 
-        let Some(full_rprs) = self.collect_repairs(finish_by, in_laidx, astar_cnds) else {
+        let Some(full_rprs) = self.collect_repairs(limits, in_laidx, astar_cnds) else {
             return (in_laidx, vec![]);
         };
-        let mut rnk_rprs = rank_cnds(parser, finish_by, in_laidx, in_pstack, full_rprs);
+        let mut rnk_rprs = rank_cnds(parser, limits, in_laidx, in_pstack, full_rprs);
         if rnk_rprs.is_empty() {
             return (in_laidx, vec![]);
         }
-        simplify_repairs(parser, &mut rnk_rprs);
+        simplify_repairs(parser, limits, &mut rnk_rprs);
         let laidx = apply_repairs(
             parser,
             in_laidx,
@@ -362,14 +366,14 @@ where
     /// out while doing so.
     fn collect_repairs(
         &self,
-        finish_by: Instant,
+        limits: &mut RecoveryLimits,
         in_laidx: usize,
         cnds: Vec<PathFNode<StorageT>>,
     ) -> Option<Vec<Vec<Vec<ParseRepair<LexerTypesT::LexemeT, StorageT>>>>> {
         let mut all_rprs = Vec::with_capacity(cnds.len());
         for cnd in cnds {
             all_rprs.push(
-                traverse_repairs(finish_by, &cnd.repairs)?
+                traverse_repairs(limits, &cnd.repairs)?
                     .into_iter()
                     .map(|x| self.repair_to_parse_repair(in_laidx, &x))
                     .collect::<Vec<_>>(),
@@ -450,6 +454,7 @@ fn simplify_repairs<
     ParamT: Clone,
 >(
     parser: &Parser<StorageT, LexerTypesT, ActionT, ParamT>,
+    limits: &mut RecoveryLimits,
     all_rprs: &mut Vec<Vec<ParseRepair<LexerTypesT::LexemeT, StorageT>>>,
 ) where
     usize: AsPrimitive<StorageT>,
@@ -511,7 +516,7 @@ fn rank_cnds<
     ParamT: Clone,
 >(
     parser: &Parser<StorageT, LexerTypesT, ActionT, ParamT>,
-    finish_by: Instant,
+    limits: &mut RecoveryLimits,
     in_laidx: usize,
     in_pstack: &[StIdx<StorageT>],
     in_cnds: Vec<Vec<Vec<ParseRepair<LexerTypesT::LexemeT, StorageT>>>>,
@@ -522,7 +527,7 @@ where
     let mut cnds = Vec::new();
     let mut furthest = 0;
     for rpr_seqs in in_cnds {
-        if Instant::now() >= finish_by {
+        if Instant::now() >= limits.finish_by {
             return vec![];
         }
         let mut pstack = in_pstack.to_owned();
@@ -559,7 +564,7 @@ where
 
 /// Return all the repair sequences that end at `rm`, or `None` if `finish_by` is reached first.
 fn traverse_repairs<StorageT: PrimInt>(
-    finish_by: Instant,
+    limits: &mut RecoveryLimits,
     rm: &Cactus<RepairMerge<StorageT>>,
 ) -> Option<Vec<Vec<Repair<StorageT>>>> {
     // Each entry in `todo` is a node to walk back to the root from and the (reversed) repairs
@@ -569,7 +574,7 @@ fn traverse_repairs<StorageT: PrimInt>(
     let mut todo = vec![(rm.clone(), Vec::new())];
     while let Some((mut rm, mut rprs)) = todo.pop() {
         loop {
-            if Instant::now() >= finish_by {
+            if Instant::now() >= limits.finish_by {
                 return None;
             }
             match *rm.val().unwrap() {
