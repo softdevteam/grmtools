@@ -560,7 +560,14 @@ where
     // Remove any elements except those which parsed as far as possible.
     cnds = cnds
         .into_iter()
-        .filter(|(_, x, _)| *x == furthest)
+        .filter(|(_, x, rprs)| {
+            if !(*x == furthest) {
+                for r in rprs {
+                    limits.active_repairs += r.len();
+                }
+            }
+            *x == furthest
+        })
         .collect::<Vec<_>>();
 
     cnds.into_iter().flat_map(|(_, _, x)| x).collect::<Vec<_>>()
