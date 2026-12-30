@@ -392,8 +392,9 @@ where
                     let mut limits = RecoveryLimits {
                         finish_by,
                         // Randomly chosen 4 Mib worth of `ParseRepair` instances
-                        active_repairs: 4_194_304
+                        active_repair_limit: 4_194_304
                             / std::mem::size_of::<ParseRepair<LexerTypesT::LexemeT, StorageT>>(),
+                        active_repair_count: 0,
                     };
                     let (new_laidx, repairs) = recoverer.as_ref().unwrap().as_ref().recover(
                         &mut limits,
