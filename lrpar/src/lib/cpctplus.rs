@@ -37,6 +37,7 @@ enum Repair<StorageT> {
 
 pub(crate) struct RecoveryLimits {
     pub(crate) finish_by: Instant,
+    pub(crate) active_repairs: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -460,6 +461,7 @@ fn simplify_repairs<
     usize: AsPrimitive<StorageT>,
 {
     for rprs in &mut all_rprs.iter_mut() {
+        let orig_len = rprs.len();
         // Remove shifts from the end of repairs
         while !rprs.is_empty() {
             if let ParseRepair::Shift(_) = rprs[rprs.len() - 1] {
@@ -468,6 +470,8 @@ fn simplify_repairs<
                 break;
             }
         }
+        // Update the active repair count removing the simplified repairs.
+        limits.active_repairs += orig_len - rprs.len();
     }
 
     // Use a HashSet as a quick way of deduplicating repair sequences: occasionally we can end up
@@ -577,6 +581,7 @@ fn traverse_repairs<StorageT: PrimInt>(
             if Instant::now() >= limits.finish_by {
                 return None;
             }
+            limits.active_repairs = limits.active_repairs.checked_sub(rprs.len())?;
             match *rm.val().unwrap() {
                 RepairMerge::Repair(r) => rprs.push(r),
                 RepairMerge::Merge(r, ref vc) => {
