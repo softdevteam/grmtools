@@ -26,7 +26,10 @@ use quote::quote;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::{LexError, Lexeme, LexerTypes, NonStreamingLexer, cpctplus};
+use crate::{
+    LexError, Lexeme, LexerTypes, NonStreamingLexer,
+    cpctplus::{self, RecoveryLimits},
+};
 
 #[cfg(test)]
 const RECOVERY_TIME_BUDGET: u64 = 60_000; // milliseconds
@@ -386,11 +389,21 @@ where
 
                     let before = Instant::now();
                     let finish_by = before + recovery_budget;
-                    let (new_laidx, repairs) = recoverer
-                        .as_ref()
-                        .unwrap()
-                        .as_ref()
-                        .recover(finish_by, self, laidx, pstack, astack, spans);
+                    let mut limits = RecoveryLimits {
+                        finish_by,
+                        // Randomly chosen 4 Mib worth of `ParseRepair` instances
+                        active_repair_limit: 4_194_304
+                            / std::mem::size_of::<ParseRepair<LexerTypesT::LexemeT, StorageT>>(),
+                        active_repair_count: 0,
+                    };
+                    let (new_laidx, repairs) = recoverer.as_ref().unwrap().as_ref().recover(
+                        &mut limits,
+                        self,
+                        laidx,
+                        pstack,
+                        astack,
+                        spans,
+                    );
                     let after = Instant::now();
                     recovery_budget = recovery_budget
                         .checked_sub(after - before)
@@ -618,7 +631,7 @@ pub(super) trait Recoverer<
 {
     fn recover(
         &self,
-        finish_by: Instant,
+        limits: &mut RecoveryLimits,
         parser: &Parser<StorageT, LexerTypesT, ActionT, ParamT>,
         in_laidx: usize,
         in_pstack: &mut PStack<StorageT>,
